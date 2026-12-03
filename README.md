@@ -1,36 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Incridea Digital & Media HQ
 
-## Getting Started
+Internal workspace for Incridea's Social Media, Media and Digital committees.
+Product & architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-First, run the development server:
+Stack: Next.js 16 (App Router) · TypeScript · Tailwind v4 · shadcn/ui (Base UI) · Supabase (Postgres, Auth, RLS).
+
+## Local setup
+
+Needs Node 20+ and Docker Desktop (running).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npx supabase start          # local Postgres + Auth + Mailpit; applies migrations + seed
+cp .env.example .env.local  # paste the Publishable key from `npx supabase status`
+npm run dev                 # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+**Sign in locally** with "Email me a sign-in link"; the email lands in Mailpit at http://127.0.0.1:54324.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Make yourself super admin** after your first sign-in:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npx supabase db query "update profiles set is_super_admin = true where email = 'you@example.com';"
+```
 
-## Learn More
+Or use Studio at http://127.0.0.1:54323 → SQL editor.
 
-To learn more about Next.js, take a look at the following resources:
+Without super admin or a committee invite you'll see the "not on a committee yet" page. That's intended.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Google sign-in
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Google Cloud Console → OAuth client (Web). Authorised redirect URI: `http://127.0.0.1:54321/auth/v1/callback` (local) or `https://<project>.supabase.co/auth/v1/callback` (cloud).
+2. Put the client ID/secret in `.env.local` (`SUPABASE_AUTH_EXTERNAL_GOOGLE_*`), set `"enabled": true` under `auth.external.google` in `supabase/config.jsonc`, then `npx supabase stop && npx supabase start`.
+3. Optional: `ALLOWED_EMAIL_DOMAIN=yourcollege.edu` to restrict sign-in to college accounts (enforced server-side).
 
-## Deploy on Vercel
+## Database
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- Migrations: `supabase/migrations/`. New one: `npx supabase migration new <name>`. Reset local DB: `npx supabase db reset`.
+- Every table has Row-Level Security. Permission helpers (`is_super_admin`, `my_role`, `has_role_at_least`, `can_grant_role`, …) live in the core migration; use them in new policies.
+- Invites become memberships automatically on sign-in (`accept_my_invites()`).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Brand
+
+`public/brand/incridea-logo.png` is the official logo, byte-for-byte. Render it only via `<Logo />` (fixed height, never stretched, white chip in dark mode).

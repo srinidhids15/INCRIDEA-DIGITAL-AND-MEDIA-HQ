@@ -1,0 +1,41 @@
+import { redirect } from "next/navigation";
+import { AppSidebar } from "@/components/shell/app-sidebar";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { Separator } from "@/components/ui/separator";
+import { getSession } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+
+// Every screen depends on the signed-in user, so there is no static shell to prerender.
+export const instant = false;
+
+export default async function AppLayout({ children }: LayoutProps<"/">) {
+  const { profile, edition, memberships } = await getSession();
+  if (!profile.is_super_admin && memberships.length === 0) redirect("/no-access");
+
+  const supabase = await createClient();
+  const { data: committees } = edition
+    ? await supabase
+        .from("edition_committees")
+        .select("committee:committees(slug, short_name, color)")
+        .eq("edition_id", edition.id)
+    : { data: [] };
+
+  return (
+    <SidebarProvider>
+      <AppSidebar
+        user={{ name: profile.full_name ?? profile.email, email: profile.email, avatarUrl: profile.avatar_url }}
+        committees={(committees ?? []).map((r) => r.committee as unknown as { slug: string; short_name: string; color: string })}
+        isHead={memberships.some((m) => m.role === "head")}
+        isSuperAdmin={profile.is_super_admin}
+      />
+      <SidebarInset>
+        <header className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur">
+          <SidebarTrigger />
+          <Separator orientation="vertical" className="mx-1 h-4" />
+          <span className="text-sm text-muted-foreground">{edition?.name ?? "No active edition"}</span>
+        </header>
+        <div className="flex-1 p-4 md:p-6">{children}</div>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
