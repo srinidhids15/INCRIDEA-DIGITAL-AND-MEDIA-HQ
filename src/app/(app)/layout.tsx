@@ -34,7 +34,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         inboxCount={inboxCount}
       />
       <SidebarInset>
-        <header className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur">
+        <header className="sticky top-0 z-10 flex h-12 print:hidden items-center gap-2 border-b bg-background/95 px-3 backdrop-blur">
           <SidebarTrigger />
           <Separator orientation="vertical" className="mx-1 h-4" />
           <span className="text-sm text-muted-foreground">{edition?.name ?? "No active edition"}</span>

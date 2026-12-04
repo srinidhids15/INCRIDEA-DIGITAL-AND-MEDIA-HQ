@@ -128,3 +128,7 @@
     @apply font-sans;
   }
 }
+/* Print-friendly reports (and "Save as PDF"): drop the app chrome, keep the page content. */
+@media print {
+  [data-slot="sidebar"], [data-slot="sidebar-gap"], [data-slot="sidebar-container"] { display: none !important; }
+}

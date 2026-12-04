@@ -603,4 +603,138 @@ insert into public.duty_status (profile_id, edition_id, status, venue)
 values (pg_temp.pid('arjun.nayak@example.com'), public.active_edition_id(), 'on_duty', 'Campus-wide'),
        (pg_temp.pid('kavya.acharya@example.com'), public.active_edition_id(), 'break', null);
 
+-- ───────── projects & asset library (Phase 5) ─────────
+create function pg_temp.task_id(p_title text) returns uuid language sql as $$ select id from public.tasks where title = p_title $$;
+create function pg_temp.project(p_name text) returns uuid language sql as $$ select id from public.projects where name = p_name $$;
+create function pg_temp.pmember(p_project text, p_email text, p_committee text, p_role text) returns void language sql as $$
+  insert into public.project_members (project_id, membership_id, committee_id, edition_id, role)
+  values (pg_temp.project(p_project), pg_temp.mem(p_email, p_committee), pg_temp.cm(p_committee), public.active_edition_id(), p_role)
+$$;
+create function pg_temp.collection(p_name text, p_description text) returns void language sql as $$
+  insert into public.asset_collections (edition_id, name, description) values (public.active_edition_id(), p_name, p_description)
+$$;
+-- Seeded assets are Drive links (no binary files in seed storage).
+create function pg_temp.asset(p_committee text, p_name text, p_category text, p_visibility text, p_tags text[],
+  p_url text, p_task text default null, p_description text default null) returns uuid language plpgsql as $$
+declare v_id uuid;
+begin
+  insert into public.assets (edition_id, committee_id, category_id, name, description, tags, visibility, task_id)
+  values (public.active_edition_id(), pg_temp.cm(p_committee), (select id from public.asset_categories where name = p_category),
+          p_name, p_description, p_tags, p_visibility, pg_temp.task_id(p_task))
+  returning id into v_id;
+  insert into public.asset_versions (asset_id, kind, url, file_name, note, task_id)
+  values (v_id, 'link', p_url, p_name, 'First upload', pg_temp.task_id(p_task));
+  return v_id;
+end $$;
+create function pg_temp.link_asset(p_asset text, p_project text default null, p_event text default null, p_collection text default null)
+returns void language sql as $$
+  insert into public.asset_links (asset_id, edition_id, project_id, event_id, collection_id)
+  values ((select id from public.assets where name = p_asset), public.active_edition_id(), pg_temp.project(p_project), pg_temp.ev(p_event),
+          (select id from public.asset_collections where name = p_collection))
+$$;
+
+-- Media leads the aftermovie; SMC joined. Digital leads the branding kit; Media's invitation is still pending.
+select pg_temp.as_user('rohan.kamath@example.com');
+select public.create_project(pg_temp.cm('media'), 'Incridea 2027 Aftermovie',
+  'One aftermovie and a teaser cut from all three days. SMC handles the reel versions.',
+  (now() at time zone 'Asia/Kolkata')::date, (now() at time zone 'Asia/Kolkata')::date + 21, 'high');
+insert into public.project_committees (project_id, committee_id, edition_id) values
+  (pg_temp.project('Incridea 2027 Aftermovie'), pg_temp.cm('smc'), public.active_edition_id());
+select pg_temp.as_user('ananya.rao@example.com');
+update public.project_committees set status = 'joined' where project_id = pg_temp.project('Incridea 2027 Aftermovie') and committee_id = pg_temp.cm('smc');
+select pg_temp.pmember('Incridea 2027 Aftermovie', 'meera.pai@example.com', 'smc', 'contributor');
+select pg_temp.as_user('rohan.kamath@example.com');
+select pg_temp.pmember('Incridea 2027 Aftermovie', 'aditya.rao@example.com', 'media', 'contributor');
+select pg_temp.pmember('Incridea 2027 Aftermovie', 'kavya.acharya@example.com', 'media', 'contributor');
+select pg_temp.pmember('Incridea 2027 Aftermovie', 'pooja.mallya@example.com', 'media', 'viewer');
+insert into public.project_tasks (project_id, task_id, edition_id) values
+  (pg_temp.project('Incridea 2027 Aftermovie'), pg_temp.task_id('Promo edit: Incridea 2027 announcement'), public.active_edition_id()),
+  (pg_temp.project('Incridea 2027 Aftermovie'), pg_temp.task_id('Edit inauguration photo set'), public.active_edition_id());
+insert into public.project_events (project_id, event_id, edition_id) values
+  (pg_temp.project('Incridea 2027 Aftermovie'), pg_temp.ev('INAUG'), public.active_edition_id()),
+  (pg_temp.project('Incridea 2027 Aftermovie'), pg_temp.ev('PRONITE'), public.active_edition_id());
+insert into public.project_posts (project_id, kind, body)
+values (pg_temp.project('Incridea 2027 Aftermovie'), 'announcement', 'All raw footage goes to the shared Drive folder by midnight each fest day. Name files DAY-CAM-CLIP.');
+update public.project_posts set pinned = true where kind = 'announcement';
+select pg_temp.as_user('aditya.rao@example.com');
+insert into public.project_posts (project_id, body, links, mentions)
+values (pg_temp.project('Incridea 2027 Aftermovie'), 'Rough structure is up: cold open on the inauguration lamp, then Pro Show build-up. @Kavya Acharya can you pull 20 selects for the opening?',
+        array['https://drive.example.com/aftermovie-structure'], array[pg_temp.pid('kavya.acharya@example.com')]);
+select pg_temp.as_user('meera.pai@example.com');
+insert into public.project_comments (post_id, project_id, body)
+select id, project_id, 'We''ll cut a 30 s vertical version from this for the reel.' from public.project_posts where body like 'Rough structure%';
+
+select pg_temp.as_user('aishwarya.nair@example.com');
+select public.create_project(pg_temp.cm('digital'), 'Official Branding Kit',
+  'Logo lockups, colour and type rules, poster and social templates for every committee.',
+  (now() at time zone 'Asia/Kolkata')::date - 7, (now() at time zone 'Asia/Kolkata')::date + 10, 'urgent');
+insert into public.project_committees (project_id, committee_id, edition_id) values
+  (pg_temp.project('Official Branding Kit'), pg_temp.cm('media'), public.active_edition_id());
+select pg_temp.pmember('Official Branding Kit', 'rahul.suvarna@example.com', 'digital', 'contributor');
+select pg_temp.pmember('Official Branding Kit', 'harini.kotian@example.com', 'digital', 'contributor');
+insert into public.project_tasks (project_id, task_id, edition_id) values
+  (pg_temp.project('Official Branding Kit'), pg_temp.task_id('Main event poster (A3 print)'), public.active_edition_id()),
+  (pg_temp.project('Official Branding Kit'), pg_temp.task_id('Wayfinding signage set'), public.active_edition_id());
+
+select pg_temp.collection('Incridea 2027', 'Everything shot and designed for this edition.');
+select pg_temp.collection('Main Stage', 'Inauguration, Pro Show and other Main Stage events.');
+select pg_temp.collection('Official Branding', 'Approved identity files. Use these, not old copies.');
+
+select pg_temp.asset('digital', 'Incridea 2027 logo lockups', 'Branding assets', 'edition', array['logo', 'identity'],
+  'https://drive.example.com/branding/logo-lockups', null, 'Horizontal, stacked and mono lockups.');
+select public.set_asset_status((select id from public.assets where name = 'Incridea 2027 logo lockups'), 'approved');
+select public.set_asset_status((select id from public.assets where name = 'Incridea 2027 logo lockups'), 'published', 'public');
+select pg_temp.link_asset('Incridea 2027 logo lockups', p_collection => 'Official Branding');
+select pg_temp.link_asset('Incridea 2027 logo lockups', p_project => 'Official Branding Kit');
+select pg_temp.as_user('rahul.suvarna@example.com');
+select pg_temp.asset('digital', 'Main event poster', 'Event posters', 'committee', array['poster', 'print'],
+  'https://drive.example.com/posters/main-a3', 'Main event poster (A3 print)');
+select pg_temp.link_asset('Main event poster', p_project => 'Official Branding Kit');
+select pg_temp.link_asset('Main event poster', p_collection => 'Main Stage');
+select pg_temp.as_user('aishwarya.nair@example.com');
+select pg_temp.asset('digital', 'Sponsor contract artwork', 'Branding assets', 'restricted', array['sponsor'],
+  'https://drive.example.com/sponsors/contract-artwork', null, 'Under NDA until the sponsor announces.');
+
+select pg_temp.as_user('pooja.mallya@example.com');
+select pg_temp.asset('media', 'Inauguration selects', 'Selected photographs', 'edition', array['inauguration', 'stage'],
+  'https://drive.example.com/photos/inaug-selects', 'Edit inauguration photo set');
+insert into public.asset_versions (asset_id, kind, url, file_name, note, task_id)
+select id, 'link', 'https://drive.example.com/photos/inaug-selects-v2', 'Inauguration selects', 'Dropped blurry frames, added 12 crowd shots', task_id
+from public.assets where name = 'Inauguration selects';
+select pg_temp.link_asset('Inauguration selects', p_event => 'INAUG');
+select pg_temp.link_asset('Inauguration selects', p_project => 'Incridea 2027 Aftermovie');
+select pg_temp.link_asset('Inauguration selects', p_collection => 'Incridea 2027');
+select pg_temp.as_user('rohan.kamath@example.com');
+select pg_temp.asset('media', 'Pro Show raw footage', 'Raw footage', 'committee', array['raw', 'concert'],
+  'https://drive.example.com/video/pronite-raw', null, 'All cameras, unsorted. Too large to upload: Drive only.');
+select pg_temp.link_asset('Pro Show raw footage', p_event => 'PRONITE');
+select pg_temp.link_asset('Pro Show raw footage', p_project => 'Incridea 2027 Aftermovie');
+select pg_temp.asset('media', 'Incridea 2026 aftermovie', 'Aftermovies', 'edition', array['aftermovie', 'archive'],
+  'https://youtube.example.com/watch?v=aftermovie-2026');
+select public.set_asset_status((select id from public.assets where name = 'Incridea 2026 aftermovie'), 'approved');
+select public.set_asset_status((select id from public.assets where name = 'Incridea 2026 aftermovie'), 'published', 'social');
+select pg_temp.link_asset('Incridea 2026 aftermovie', p_collection => 'Incridea 2027');
+select pg_temp.as_user('meera.pai@example.com');
+select pg_temp.asset('smc', 'Robo Wars teaser cut', 'Reels', 'committee', array['reel', 'teaser'],
+  'https://drive.example.com/reels/robowars-teaser', 'Edit Robo Wars teaser reel');
+select pg_temp.link_asset('Robo Wars teaser cut', p_event => 'ROBOWARS');
+
+-- ───────── Phase 6: cross-committee support requests (Brand Kit stays empty: only official material goes there) ─────────
+select pg_temp.as_user('ananya.rao@example.com');
+insert into public.support_requests (edition_id, from_committee_id, to_committee_id, title, description, event_id, members_needed, due_at, priority)
+values (public.active_edition_id(), pg_temp.cm('smc'), pg_temp.cm('media'), 'Videographer for Robo Wars reels',
+        'We need one videographer on the arena floor for vertical clips during the finals.', pg_temp.ev('ROBOWARS'), 1, now() + interval '2 days', 'high');
+select public.set_request_status((select id from public.support_requests where title = 'Videographer for Robo Wars reels'), 'submitted');
+select pg_temp.as_user('rohan.kamath@example.com');
+select public.set_request_status((select id from public.support_requests where title = 'Videographer for Robo Wars reels'), 'accepted', 'Varun can cover the finals.');
+insert into public.support_request_members (request_id, membership_id)
+values ((select id from public.support_requests where title = 'Videographer for Robo Wars reels'), pg_temp.mem('varun.shetty@example.com', 'media'));
+insert into public.support_requests (edition_id, from_committee_id, to_committee_id, title, description, project_id, members_needed, due_at, priority)
+values (public.active_edition_id(), pg_temp.cm('media'), pg_temp.cm('digital'), 'Title cards for the aftermovie',
+        'Opening and closing title cards in the edition''s type style.', pg_temp.project('Incridea 2027 Aftermovie'), 1, now() + interval '5 days', 'normal');
+select public.set_request_status((select id from public.support_requests where title = 'Title cards for the aftermovie'), 'submitted');
+select pg_temp.as_user('aishwarya.nair@example.com');
+insert into public.support_requests (edition_id, from_committee_id, to_committee_id, title, description, members_needed, priority)
+values (public.active_edition_id(), pg_temp.cm('digital'), pg_temp.cm('media'), 'Product shots for merch posters', 'Draft: still deciding which items.', 2, 'low');
+
 select set_config('request.jwt.claims', '', false);

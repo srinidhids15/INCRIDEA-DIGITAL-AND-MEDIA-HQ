@@ -5,7 +5,249 @@ export type Database = {
   
   "public": {
           Tables: {
-            "committees": {
+            "asset_categories": {
+                  Row: {
+                    "created_at": string,"group_name": string,"id": string,"is_active": boolean,"name": string,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"group_name": string,"id"?: string,"is_active"?: boolean,"name": string,"sort_order"?: number
+                  }
+                  Update: {
+                    "created_at"?: string,"group_name"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"asset_collections": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"description": string | null,"edition_id": string,"id": string,"name": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"description"?: string | null,"edition_id": string,"id"?: string,"name": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"description"?: string | null,"edition_id"?: string,"id"?: string,"name"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_collections_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_collections_edition_id_fkey"
+      columns: ["edition_id"]
+isOneToOne: false
+      referencedRelation: "editions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"asset_links": {
+                  Row: {
+                    "added_by": string | null,"asset_id": string,"collection_id": string | null,"created_at": string,"edition_id": string,"event_id": string | null,"id": string,"project_id": string | null,"task_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_by"?: string | null,"asset_id": string,"collection_id"?: string | null,"created_at"?: string,"edition_id": string,"event_id"?: string | null,"id"?: string,"project_id"?: string | null,"task_id"?: string | null
+                  }
+                  Update: {
+                    "added_by"?: string | null,"asset_id"?: string,"collection_id"?: string | null,"created_at"?: string,"edition_id"?: string,"event_id"?: string | null,"id"?: string,"project_id"?: string | null,"task_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_links_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_links_asset_id_edition_id_fkey"
+      columns: ["asset_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "assets"
+      referencedColumns: ["id","edition_id"]
+    },{
+      foreignKeyName: "asset_links_collection_id_edition_id_fkey"
+      columns: ["collection_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "asset_collections"
+      referencedColumns: ["id","edition_id"]
+    },{
+      foreignKeyName: "asset_links_event_id_edition_id_fkey"
+      columns: ["event_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["id","edition_id"]
+    },{
+      foreignKeyName: "asset_links_project_id_edition_id_fkey"
+      columns: ["project_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id","edition_id"]
+    },{
+      foreignKeyName: "asset_links_task_id_edition_id_fkey"
+      columns: ["task_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
+      referencedColumns: ["id","edition_id"]
+    }
+                  ]
+                },"asset_versions": {
+                  Row: {
+                    "asset_id": string,"created_at": string,"file_name": string | null,"id": string,"kind": string,"mime_type": string | null,"note": string | null,"size_bytes": number | null,"storage_path": string | null,"submission_id": string | null,"task_id": string | null,"uploaded_by": string,"url": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "asset_id": string,"created_at"?: string,"file_name"?: string | null,"id"?: string,"kind": string,"mime_type"?: string | null,"note"?: string | null,"size_bytes"?: number | null,"storage_path"?: string | null,"submission_id"?: string | null,"task_id"?: string | null,"uploaded_by"?: string,"url"?: string | null,"version"?: number
+                  }
+                  Update: {
+                    "asset_id"?: string,"created_at"?: string,"file_name"?: string | null,"id"?: string,"kind"?: string,"mime_type"?: string | null,"note"?: string | null,"size_bytes"?: number | null,"storage_path"?: string | null,"submission_id"?: string | null,"task_id"?: string | null,"uploaded_by"?: string,"url"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_versions_asset_id_fkey"
+      columns: ["asset_id"]
+isOneToOne: false
+      referencedRelation: "assets"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_versions_submission_id_fkey"
+      columns: ["submission_id"]
+isOneToOne: false
+      referencedRelation: "task_submissions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_versions_task_id_fkey"
+      columns: ["task_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_versions_uploaded_by_fkey"
+      columns: ["uploaded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"assets": {
+                  Row: {
+                    "category_id": string | null,"clearance": string,"committee_id": string,"created_at": string,"created_by": string | null,"current_version": number,"description": string | null,"edition_id": string,"file_kind": string | null,"file_name": string | null,"id": string,"mime_type": string | null,"name": string,"status": string,"status_before_archive": string | null,"storage_path": string | null,"tags": (string)[],"task_id": string | null,"updated_at": string,"url": string | null,"visibility": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "category_id"?: string | null,"clearance"?: string,"committee_id": string,"created_at"?: string,"created_by"?: string | null,"current_version"?: number,"description"?: string | null,"edition_id": string,"file_kind"?: string | null,"file_name"?: string | null,"id"?: string,"mime_type"?: string | null,"name": string,"status"?: string,"status_before_archive"?: string | null,"storage_path"?: string | null,"tags"?: (string)[],"task_id"?: string | null,"updated_at"?: string,"url"?: string | null,"visibility"?: string
+                  }
+                  Update: {
+                    "category_id"?: string | null,"clearance"?: string,"committee_id"?: string,"created_at"?: string,"created_by"?: string | null,"current_version"?: number,"description"?: string | null,"edition_id"?: string,"file_kind"?: string | null,"file_name"?: string | null,"id"?: string,"mime_type"?: string | null,"name"?: string,"status"?: string,"status_before_archive"?: string | null,"storage_path"?: string | null,"tags"?: (string)[],"task_id"?: string | null,"updated_at"?: string,"url"?: string | null,"visibility"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "assets_category_id_fkey"
+      columns: ["category_id"]
+isOneToOne: false
+      referencedRelation: "asset_categories"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assets_committee_id_fkey"
+      columns: ["committee_id"]
+isOneToOne: false
+      referencedRelation: "committees"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assets_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assets_edition_id_committee_id_fkey"
+      columns: ["edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "edition_committees"
+      referencedColumns: ["edition_id","committee_id"]
+    },{
+      foreignKeyName: "assets_task_id_edition_id_fkey"
+      columns: ["task_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
+      referencedColumns: ["id","edition_id"]
+    }
+                  ]
+                },"brand_resources": {
+                  Row: {
+                    "body": string | null,"created_at": string,"created_by": string | null,"file_name": string | null,"id": string,"kind": string,"mime_type": string | null,"published_at": string | null,"sort_order": number,"status": string,"storage_path": string | null,"title": string,"updated_at": string,"updated_by": string | null,"url": string | null,"value": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body"?: string | null,"created_at"?: string,"created_by"?: string | null,"file_name"?: string | null,"id"?: string,"kind": string,"mime_type"?: string | null,"published_at"?: string | null,"sort_order"?: number,"status"?: string,"storage_path"?: string | null,"title": string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"value"?: string | null,"version"?: number
+                  }
+                  Update: {
+                    "body"?: string | null,"created_at"?: string,"created_by"?: string | null,"file_name"?: string | null,"id"?: string,"kind"?: string,"mime_type"?: string | null,"published_at"?: string | null,"sort_order"?: number,"status"?: string,"storage_path"?: string | null,"title"?: string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"value"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "brand_resources_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "brand_resources_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"collab_activity": {
+                  Row: {
+                    "action": string,"actor_id": string | null,"asset_id": string | null,"created_at": string,"details": NonNullable<Json>,"edition_id": string,"id": string,"project_id": string | null,"request_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id"?: string | null,"asset_id"?: string | null,"created_at"?: string,"details"?: NonNullable<Json>,"edition_id": string,"id"?: string,"project_id"?: string | null,"request_id"?: string | null
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string | null,"asset_id"?: string | null,"created_at"?: string,"details"?: NonNullable<Json>,"edition_id"?: string,"id"?: string,"project_id"?: string | null,"request_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "collab_activity_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "collab_activity_asset_id_fkey"
+      columns: ["asset_id"]
+isOneToOne: false
+      referencedRelation: "assets"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "collab_activity_edition_id_fkey"
+      columns: ["edition_id"]
+isOneToOne: false
+      referencedRelation: "editions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "collab_activity_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "collab_activity_request_id_fkey"
+      columns: ["request_id"]
+isOneToOne: false
+      referencedRelation: "support_requests"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"committees": {
                   Row: {
                     "color": string,"created_at": string,"id": string,"is_active": boolean,"name": string,"short_name": string,"slug": string
                   }
@@ -649,14 +891,14 @@ isOneToOne: false
                   ]
                 },"notifications": {
                   Row: {
-                    "actor_id": string | null,"body": string | null,"created_at": string,"dedupe_key": string | null,"event_id": string | null,"id": string,"kind": string,"link": string | null,"profile_id": string,"read_at": string | null,"task_id": string | null,"title": string
+                    "actor_id": string | null,"body": string | null,"created_at": string,"dedupe_key": string | null,"event_id": string | null,"id": string,"kind": string,"link": string | null,"profile_id": string,"project_id": string | null,"read_at": string | null,"task_id": string | null,"title": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id"?: string | null,"body"?: string | null,"created_at"?: string,"dedupe_key"?: string | null,"event_id"?: string | null,"id"?: string,"kind": string,"link"?: string | null,"profile_id": string,"read_at"?: string | null,"task_id"?: string | null,"title": string
+                    "actor_id"?: string | null,"body"?: string | null,"created_at"?: string,"dedupe_key"?: string | null,"event_id"?: string | null,"id"?: string,"kind": string,"link"?: string | null,"profile_id": string,"project_id"?: string | null,"read_at"?: string | null,"task_id"?: string | null,"title": string
                   }
                   Update: {
-                    "actor_id"?: string | null,"body"?: string | null,"created_at"?: string,"dedupe_key"?: string | null,"event_id"?: string | null,"id"?: string,"kind"?: string,"link"?: string | null,"profile_id"?: string,"read_at"?: string | null,"task_id"?: string | null,"title"?: string
+                    "actor_id"?: string | null,"body"?: string | null,"created_at"?: string,"dedupe_key"?: string | null,"event_id"?: string | null,"id"?: string,"kind"?: string,"link"?: string | null,"profile_id"?: string,"project_id"?: string | null,"read_at"?: string | null,"task_id"?: string | null,"title"?: string
                   }
                   Relationships: [
                     {
@@ -676,6 +918,12 @@ isOneToOne: false
       columns: ["profile_id"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notifications_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "notifications_task_id_fkey"
@@ -738,6 +986,236 @@ isOneToOne: true
                   }
                   Relationships: [
                     
+                  ]
+                },"project_comments": {
+                  Row: {
+                    "author_id": string,"body": string,"created_at": string,"id": string,"mentions": (string)[],"post_id": string,"project_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id"?: string,"body": string,"created_at"?: string,"id"?: string,"mentions"?: (string)[],"post_id": string,"project_id": string
+                  }
+                  Update: {
+                    "author_id"?: string,"body"?: string,"created_at"?: string,"id"?: string,"mentions"?: (string)[],"post_id"?: string,"project_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_comments_author_id_fkey"
+      columns: ["author_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_comments_post_id_fkey"
+      columns: ["post_id"]
+isOneToOne: false
+      referencedRelation: "project_posts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_comments_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"project_committees": {
+                  Row: {
+                    "committee_id": string,"created_at": string,"edition_id": string,"invited_by": string | null,"project_id": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "committee_id": string,"created_at"?: string,"edition_id": string,"invited_by"?: string | null,"project_id": string,"status"?: string
+                  }
+                  Update: {
+                    "committee_id"?: string,"created_at"?: string,"edition_id"?: string,"invited_by"?: string | null,"project_id"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_committees_committee_id_fkey"
+      columns: ["committee_id"]
+isOneToOne: false
+      referencedRelation: "committees"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_committees_edition_id_committee_id_fkey"
+      columns: ["edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "edition_committees"
+      referencedColumns: ["edition_id","committee_id"]
+    },{
+      foreignKeyName: "project_committees_invited_by_fkey"
+      columns: ["invited_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_committees_project_id_edition_id_fkey"
+      columns: ["project_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id","edition_id"]
+    }
+                  ]
+                },"project_events": {
+                  Row: {
+                    "added_by": string | null,"created_at": string,"edition_id": string,"event_id": string,"project_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_by"?: string | null,"created_at"?: string,"edition_id": string,"event_id": string,"project_id": string
+                  }
+                  Update: {
+                    "added_by"?: string | null,"created_at"?: string,"edition_id"?: string,"event_id"?: string,"project_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_events_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_events_event_id_edition_id_fkey"
+      columns: ["event_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["id","edition_id"]
+    },{
+      foreignKeyName: "project_events_project_id_edition_id_fkey"
+      columns: ["project_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id","edition_id"]
+    }
+                  ]
+                },"project_members": {
+                  Row: {
+                    "added_by": string | null,"committee_id": string,"created_at": string,"edition_id": string,"membership_id": string,"project_id": string,"role": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_by"?: string | null,"committee_id": string,"created_at"?: string,"edition_id": string,"membership_id": string,"project_id": string,"role"?: string
+                  }
+                  Update: {
+                    "added_by"?: string | null,"committee_id"?: string,"created_at"?: string,"edition_id"?: string,"membership_id"?: string,"project_id"?: string,"role"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_members_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_members_membership_id_edition_id_committee_id_fkey"
+      columns: ["membership_id","edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "memberships"
+      referencedColumns: ["id","edition_id","committee_id"]
+    },{
+      foreignKeyName: "project_members_project_id_committee_id_fkey"
+      columns: ["project_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "project_committees"
+      referencedColumns: ["project_id","committee_id"]
+    }
+                  ]
+                },"project_posts": {
+                  Row: {
+                    "author_id": string,"body": string,"created_at": string,"edited_at": string | null,"id": string,"kind": string,"links": (string)[],"mentions": (string)[],"pinned": boolean,"project_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id"?: string,"body": string,"created_at"?: string,"edited_at"?: string | null,"id"?: string,"kind"?: string,"links"?: (string)[],"mentions"?: (string)[],"pinned"?: boolean,"project_id": string
+                  }
+                  Update: {
+                    "author_id"?: string,"body"?: string,"created_at"?: string,"edited_at"?: string | null,"id"?: string,"kind"?: string,"links"?: (string)[],"mentions"?: (string)[],"pinned"?: boolean,"project_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_posts_author_id_fkey"
+      columns: ["author_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_posts_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"project_tasks": {
+                  Row: {
+                    "added_by": string | null,"created_at": string,"edition_id": string,"project_id": string,"task_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_by"?: string | null,"created_at"?: string,"edition_id": string,"project_id": string,"task_id": string
+                  }
+                  Update: {
+                    "added_by"?: string | null,"created_at"?: string,"edition_id"?: string,"project_id"?: string,"task_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_tasks_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_tasks_project_id_edition_id_fkey"
+      columns: ["project_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id","edition_id"]
+    },{
+      foreignKeyName: "project_tasks_task_id_edition_id_fkey"
+      columns: ["task_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
+      referencedColumns: ["id","edition_id"]
+    }
+                  ]
+                },"projects": {
+                  Row: {
+                    "committee_id": string,"cover_path": string | null,"created_at": string,"description": string | null,"edition_id": string,"id": string,"name": string,"owner_id": string,"priority": Database["public"]['Enums']["task_priority"],"starts_on": string | null,"status": string,"target_on": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "committee_id": string,"cover_path"?: string | null,"created_at"?: string,"description"?: string | null,"edition_id": string,"id"?: string,"name": string,"owner_id": string,"priority"?: Database["public"]['Enums']["task_priority"],"starts_on"?: string | null,"status"?: string,"target_on"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "committee_id"?: string,"cover_path"?: string | null,"created_at"?: string,"description"?: string | null,"edition_id"?: string,"id"?: string,"name"?: string,"owner_id"?: string,"priority"?: Database["public"]['Enums']["task_priority"],"starts_on"?: string | null,"status"?: string,"target_on"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "projects_committee_id_fkey"
+      columns: ["committee_id"]
+isOneToOne: false
+      referencedRelation: "committees"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "projects_edition_id_committee_id_fkey"
+      columns: ["edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "edition_committees"
+      referencedColumns: ["edition_id","committee_id"]
+    },{
+      foreignKeyName: "projects_edition_id_fkey"
+      columns: ["edition_id"]
+isOneToOne: false
+      referencedRelation: "editions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "projects_owner_id_fkey"
+      columns: ["owner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"shift_signups": {
                   Row: {
@@ -904,6 +1382,158 @@ isOneToOne: false
       columns: ["created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"support_request_comments": {
+                  Row: {
+                    "author_id": string | null,"body": string,"created_at": string,"id": string,"request_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id"?: string | null,"body": string,"created_at"?: string,"id"?: string,"request_id": string
+                  }
+                  Update: {
+                    "author_id"?: string | null,"body"?: string,"created_at"?: string,"id"?: string,"request_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "support_request_comments_author_id_fkey"
+      columns: ["author_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_request_comments_request_id_fkey"
+      columns: ["request_id"]
+isOneToOne: false
+      referencedRelation: "support_requests"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"support_request_members": {
+                  Row: {
+                    "assigned_by": string | null,"committee_id": string,"created_at": string,"edition_id": string,"membership_id": string,"request_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "assigned_by"?: string | null,"committee_id": string,"created_at"?: string,"edition_id": string,"membership_id": string,"request_id": string
+                  }
+                  Update: {
+                    "assigned_by"?: string | null,"committee_id"?: string,"created_at"?: string,"edition_id"?: string,"membership_id"?: string,"request_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "support_request_members_assigned_by_fkey"
+      columns: ["assigned_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_request_members_membership_id_edition_id_committee_fkey"
+      columns: ["membership_id","edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "memberships"
+      referencedColumns: ["id","edition_id","committee_id"]
+    },{
+      foreignKeyName: "support_request_members_request_id_edition_id_committee_id_fkey"
+      columns: ["request_id","edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "support_requests"
+      referencedColumns: ["id","edition_id","to_committee_id"]
+    }
+                  ]
+                },"support_request_tasks": {
+                  Row: {
+                    "committee_id": string,"created_at": string,"edition_id": string,"linked_by": string | null,"request_id": string,"task_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "committee_id": string,"created_at"?: string,"edition_id": string,"linked_by"?: string | null,"request_id": string,"task_id": string
+                  }
+                  Update: {
+                    "committee_id"?: string,"created_at"?: string,"edition_id"?: string,"linked_by"?: string | null,"request_id"?: string,"task_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "support_request_tasks_linked_by_fkey"
+      columns: ["linked_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_request_tasks_request_id_edition_id_committee_id_fkey"
+      columns: ["request_id","edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "support_requests"
+      referencedColumns: ["id","edition_id","to_committee_id"]
+    },{
+      foreignKeyName: "support_request_tasks_task_id_edition_id_committee_id_fkey"
+      columns: ["task_id","edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
+      referencedColumns: ["id","edition_id","committee_id"]
+    }
+                  ]
+                },"support_requests": {
+                  Row: {
+                    "completed_at": string | null,"created_at": string,"created_by": string | null,"decided_at": string | null,"decision_note": string | null,"description": string | null,"due_at": string | null,"edition_id": string,"event_id": string | null,"from_committee_id": string,"id": string,"instructions": string | null,"members_needed": number,"priority": Database["public"]['Enums']["task_priority"],"project_id": string | null,"proposed_due_at": string | null,"reference_links": (string)[],"skill_id": string | null,"status": string,"submitted_at": string | null,"title": string,"to_committee_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decision_note"?: string | null,"description"?: string | null,"due_at"?: string | null,"edition_id": string,"event_id"?: string | null,"from_committee_id": string,"id"?: string,"instructions"?: string | null,"members_needed"?: number,"priority"?: Database["public"]['Enums']["task_priority"],"project_id"?: string | null,"proposed_due_at"?: string | null,"reference_links"?: (string)[],"skill_id"?: string | null,"status"?: string,"submitted_at"?: string | null,"title": string,"to_committee_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decision_note"?: string | null,"description"?: string | null,"due_at"?: string | null,"edition_id"?: string,"event_id"?: string | null,"from_committee_id"?: string,"id"?: string,"instructions"?: string | null,"members_needed"?: number,"priority"?: Database["public"]['Enums']["task_priority"],"project_id"?: string | null,"proposed_due_at"?: string | null,"reference_links"?: (string)[],"skill_id"?: string | null,"status"?: string,"submitted_at"?: string | null,"title"?: string,"to_committee_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "support_requests_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_requests_edition_id_from_committee_id_fkey"
+      columns: ["edition_id","from_committee_id"]
+isOneToOne: false
+      referencedRelation: "edition_committees"
+      referencedColumns: ["edition_id","committee_id"]
+    },{
+      foreignKeyName: "support_requests_edition_id_to_committee_id_fkey"
+      columns: ["edition_id","to_committee_id"]
+isOneToOne: false
+      referencedRelation: "edition_committees"
+      referencedColumns: ["edition_id","committee_id"]
+    },{
+      foreignKeyName: "support_requests_event_id_edition_id_fkey"
+      columns: ["event_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["id","edition_id"]
+    },{
+      foreignKeyName: "support_requests_from_committee_id_fkey"
+      columns: ["from_committee_id"]
+isOneToOne: false
+      referencedRelation: "committees"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_requests_project_id_edition_id_fkey"
+      columns: ["project_id","edition_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id","edition_id"]
+    },{
+      foreignKeyName: "support_requests_skill_id_fkey"
+      columns: ["skill_id"]
+isOneToOne: false
+      referencedRelation: "skills"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_requests_to_committee_id_fkey"
+      columns: ["to_committee_id"]
+isOneToOne: false
+      referencedRelation: "committees"
       referencedColumns: ["id"]
     }
                   ]
@@ -1369,20 +1999,59 @@ isOneToOne: false
 "active_edition_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"activity_feed":
+{ Args: { "p_before"?: string,"p_committee"?: string,"p_edition": string,"p_kind"?: string,"p_limit"?: number }; Returns: {
+              "action": string,"actor_id": string,"asset_id": string,"at": string,"committee_id": string,"details": Json,"event_id": string,"kind": string,"label": string,"project_id": string,"request_id": string,"task_id": string
+            }[]
+                           },
+"analytics_collab":
+{ Args: { "p_committee"?: string,"p_edition": string,"p_from"?: string,"p_to"?: string }; Returns: {
+              "category": string,"committee_id": string,"kind": string,"n": number,"status": string
+            }[]
+                           },
+"analytics_events":
+{ Args: { "p_committee"?: string,"p_edition": string,"p_event"?: string,"p_from"?: string,"p_to"?: string }; Returns: {
+              "committee_id": string,"deliverables": number,"deliverables_done": number,"duties": number,"event_id": string,"filled": number,"mandatory_filled": number,"mandatory_required": number,"required": number
+            }[]
+                           },
+"analytics_members":
+{ Args: { "p_committee"?: string,"p_edition": string,"p_from"?: string,"p_team"?: string,"p_to"?: string }; Returns: {
+              "active": number,"assigned": number,"committee_id": string,"completed": number,"deliverables": number,"duties": number,"duties_done": number,"membership_id": string,"profile_id": string,"uploads": number
+            }[]
+                           },
+"analytics_skills":
+{ Args: { "p_committee"?: string,"p_edition": string }; Returns: {
+              "members": number,"members_used": number,"skill_id": string,"tasks": number
+            }[]
+                           },
+"analytics_tasks":
+{ Args: { "p_committee"?: string,"p_edition": string,"p_event"?: string,"p_from"?: string,"p_project"?: string,"p_team"?: string,"p_to"?: string }; Returns: {
+              "committee_id": string,"late": number,"on_time": number,"overdue": number,"revisions": number,"status": Database["public"]['Enums']["task_status"],"total": number
+            }[]
+                           },
 "can_assign":
 { Args: { "p_membership": string,"p_task": string }; Returns: boolean
                            },
 "can_assign_duty":
 { Args: { "p_committee": string,"p_edition": string,"p_membership": string,"p_team": string }; Returns: boolean
                            },
+"can_contribute_project":
+{ Args: { "p_project": string }; Returns: boolean
+                           },
 "can_create_events":
 { Args: { "p_edition": string }; Returns: boolean
+                           },
+"can_edit_asset":
+{ Args: { "p_asset": string }; Returns: boolean
                            },
 "can_grant_role":
 { Args: { "p_committee": string,"p_edition": string,"p_role": Database["public"]['Enums']["member_role"] }; Returns: boolean
                            },
 "can_manage_availability":
 { Args: { "p_edition": string,"p_profile": string }; Returns: boolean
+                           },
+"can_manage_brand":
+{ Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "can_manage_coverage":
 { Args: { "p_committee": string,"p_edition": string }; Returns: boolean
@@ -1392,6 +2061,9 @@ isOneToOne: false
                            },
 "can_manage_event":
 { Args: { "p_event": string }; Returns: boolean
+                           },
+"can_manage_project":
+{ Args: { "p_project": string }; Returns: boolean
                            },
 "can_manage_skills":
 { Args: Record<PropertyKey, never>; Returns: boolean
@@ -1411,11 +2083,23 @@ isOneToOne: false
 "can_see_private":
 { Args: { "p_profile": string }; Returns: boolean
                            },
+"can_staff_request":
+{ Args: { "p_membership": string,"p_request": string }; Returns: boolean
+                           },
 "can_verify_skills":
 { Args: { "p_profile": string }; Returns: boolean
                            },
+"can_view_asset":
+{ Args: { "p_asset": string }; Returns: boolean
+                           },
 "can_view_availability":
 { Args: { "p_edition": string,"p_profile": string }; Returns: boolean
+                           },
+"can_view_project":
+{ Args: { "p_project": string }; Returns: boolean
+                           },
+"can_view_request":
+{ Args: { "p_request": string }; Returns: boolean
                            },
 "can_view_signup":
 { Args: { "p_edition": string,"p_membership": string }; Returns: boolean
@@ -1435,8 +2119,14 @@ isOneToOne: false
 "create_event":
 { Args: { "p_category"?: string,"p_code": string,"p_committees": (string)[],"p_confirmation"?: boolean,"p_coordinator_name"?: string,"p_coordinator_profile"?: string,"p_description"?: string,"p_instructions"?: string,"p_links"?: Json,"p_name": string,"p_requirements"?: string,"p_sessions": Json,"p_status"?: Database["public"]['Enums']["event_status"],"p_venue"?: string,"p_venue_details"?: string }; Returns: string
                            },
+"create_project":
+{ Args: { "p_committee": string,"p_description"?: string,"p_name": string,"p_priority"?: Database["public"]['Enums']["task_priority"],"p_starts_on"?: string,"p_status"?: string,"p_target_on"?: string }; Returns: string
+                           },
 "create_task":
 { Args: { "p_assignees"?: (string)[],"p_category"?: string,"p_committee": string,"p_deliverables"?: string,"p_description"?: string,"p_due"?: string,"p_instructions"?: string,"p_links"?: Json,"p_primary"?: string,"p_priority"?: Database["public"]['Enums']["task_priority"],"p_skills"?: (string)[],"p_start"?: string,"p_team"?: string,"p_title": string }; Returns: string
+                           },
+"curates_assets":
+{ Args: { "p_asset": string }; Returns: boolean
                            },
 "duty_conflicts":
 { Args: { "p_exclude"?: string,"p_from": string,"p_location"?: string,"p_membership": string,"p_to": string }; Returns: {
@@ -1448,6 +2138,9 @@ isOneToOne: false
                            },
 "event_id_from_path":
 { Args: { "p_name": string }; Returns: string
+                           },
+"handles_request":
+{ Args: { "p_request": string }; Returns: boolean
                            },
 "has_role_at_least":
 { Args: { "p_committee": string,"p_edition"?: string,"p_role": Database["public"]['Enums']["member_role"] }; Returns: boolean
@@ -1473,11 +2166,20 @@ isOneToOne: false
 "leads_team":
 { Args: { "p_team": string }; Returns: boolean
                            },
+"log_collab":
+{ Args: { "p_action": string,"p_asset": string,"p_details"?: Json,"p_edition": string,"p_project": string }; Returns: undefined
+                           },
 "log_event":
 { Args: { "p_action": string,"p_assignment"?: string,"p_committee"?: string,"p_details"?: Json,"p_event": string }; Returns: undefined
                            },
+"log_request":
+{ Args: { "p_action": string,"p_details"?: Json,"p_request": string }; Returns: undefined
+                           },
 "log_task":
 { Args: { "p_action": string,"p_details"?: Json,"p_task": string }; Returns: undefined
+                           },
+"manages_project_committee":
+{ Args: { "p_committee": string,"p_project": string }; Returns: boolean
                            },
 "member_workload":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -1493,11 +2195,47 @@ isOneToOne: false
 "notify":
 { Args: { "p_body"?: string,"p_dedupe"?: string,"p_kind": string,"p_recipients": (string)[],"p_task": string,"p_title": string }; Returns: undefined
                            },
+"notify_collab":
+{ Args: { "p_body"?: string,"p_dedupe"?: string,"p_kind": string,"p_link": string,"p_project"?: string,"p_recipients": (string)[],"p_title": string }; Returns: undefined
+                           },
 "notify_event":
 { Args: { "p_body"?: string,"p_dedupe"?: string,"p_event": string,"p_kind": string,"p_link": string,"p_recipients": (string)[],"p_title": string }; Returns: undefined
                            },
+"owns_request":
+{ Args: { "p_request": string }; Returns: boolean
+                           },
+"pin_project_post":
+{ Args: { "p_pinned": boolean,"p_post": string }; Returns: undefined
+                           },
 "profile_visible":
 { Args: { "p_profile": string }; Returns: boolean
+                           },
+"project_member_profiles":
+{ Args: { "p_project": string }; Returns: (string)[]
+                           },
+"project_mentionable":
+{ Args: { "p_people": (string)[],"p_project": string }; Returns: (string)[]
+                           },
+"project_progress":
+{ Args: { "p_edition": string }; Returns: {
+              "done": number,"project_id": string,"total": number
+            }[]
+                           },
+"project_role":
+{ Args: { "p_project": string }; Returns: string
+                           },
+"project_task_summaries":
+{ Args: { "p_project": string }; Returns: {
+              "can_open": boolean,"committee_id": string,"due_at": string,"status": Database["public"]['Enums']["task_status"],"task_id": string,"title": string
+            }[]
+                           },
+"request_recipients":
+{ Args: { "p_request": string,"p_to_requesters": boolean }; Returns: (string)[]
+                           },
+"request_task_summaries":
+{ Args: { "p_request": string }; Returns: {
+              "can_open": boolean,"due_at": string,"status": Database["public"]['Enums']["task_status"],"task_id": string,"title": string
+            }[]
                            },
 "resolve_duty_request":
 { Args: { "p_approve": boolean,"p_note"?: string,"p_request": string }; Returns: undefined
@@ -1511,6 +2249,12 @@ isOneToOne: false
 "send_task_deadline_reminders":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
+"set_asset_status":
+{ Args: { "p_asset": string,"p_clearance"?: string,"p_status"?: string }; Returns: undefined
+                           },
+"set_request_status":
+{ Args: { "p_note"?: string,"p_proposed_due"?: string,"p_request": string,"p_status": string }; Returns: undefined
+                           },
 "set_skill_verified":
 { Args: { "p_profile": string,"p_skill": string,"p_verified": boolean }; Returns: undefined
                            },
@@ -1523,6 +2267,9 @@ isOneToOne: false
 "submit_task_work":
 { Args: { "p_attachments"?: (string)[],"p_links"?: (string)[],"p_note": string,"p_task": string }; Returns: string
                            },
+"task_asset_status":
+{ Args: { "p_status": Database["public"]['Enums']["task_status"] }; Returns: string
+                           },
 "task_assignee_profiles":
 { Args: { "p_task": string }; Returns: (string)[]
                            },
@@ -1534,6 +2281,9 @@ isOneToOne: false
                            },
 "task_transition_allowed":
 { Args: { "p_assignee": boolean,"p_from": Database["public"]['Enums']["task_status"],"p_manager": boolean,"p_reviewer": boolean,"p_to": Database["public"]['Enums']["task_status"] }; Returns: boolean
+                           },
+"uuid_segment":
+{ Args: { "p_index": number,"p_name": string }; Returns: string
                            }
           }
           Enums: {

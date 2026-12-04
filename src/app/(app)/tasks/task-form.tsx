@@ -37,6 +37,8 @@ export type TaskDefaults = {
   start_on?: string | null;
   due_local?: string;
   skills?: string[];
+  /** New task fulfils this cross-committee request: linked after it's created. */
+  request_id?: string;
 };
 
 export function TaskForm({
@@ -118,6 +120,7 @@ export function TaskForm({
       }}
       className="grid gap-6 lg:grid-cols-[1fr_20rem]"
     >
+      {defaults.request_id && <input type="hidden" name="request_id" value={defaults.request_id} />}
       <div className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="title">Title</Label>

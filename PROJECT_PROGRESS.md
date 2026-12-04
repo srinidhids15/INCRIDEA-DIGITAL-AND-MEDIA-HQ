@@ -1,6 +1,6 @@
 # Project Progress
 
-Last updated: 2026-12-04 · **Current phase: Phase 4 — Availability & Scheduling ✅ done. Phase 5 not started (waiting for go-ahead)**
+Last updated: 2026-12-04 · **Current phase: Phase 5 — Collaboration & Asset Library ✅ done. Phase 6 not started (waiting for go-ahead)**
 
 ## Status
 
@@ -12,15 +12,16 @@ Last updated: 2026-12-04 · **Current phase: Phase 4 — Availability & Scheduli
 | Phase 2 — Task Management & Work Allocation | ✅ Done, verified locally |
 | Phase 3 — Event Management & Coverage Planning | ✅ Done, verified locally |
 | Phase 4 — Availability & Scheduling (time off, fest-day shifts, live duty status) | ✅ Done, verified locally |
-| Phase 5 | ⏭ Next (scope to be confirmed; see ARCHITECTURE §18) |
+| Phase 5 — Collaboration & Asset Library (projects, updates, asset library, versions) | ✅ Done, verified locally |
+| Phase 6 | ⏭ Next (scope to be confirmed; see ARCHITECTURE §18) |
 
 ## Latest verification (2026-12-04, local Supabase only)
 
 | Check | Result |
 |---|---|
-| `npx supabase db reset` | ✅ 10 migrations + seed |
-| RLS tests (`npm run test:rls`) | ✅ 378/378 (availability 58, core 34, people 101, tasks 101, events 84) |
-| Unit tests (`npm test`) | ✅ 38/38 |
+| `npx supabase db reset` | ✅ 11 migrations + seed |
+| RLS tests (`npm run test:rls`) | ✅ 470/470 (projects_assets 92, availability 58, core 34, people 101, tasks 101, events 84) |
+| Unit tests (`npm test`) | ✅ 46/46 |
 | `supabase db lint` / `db advisors` | ✅ clean |
 | `tsc --noEmit`, ESLint, `next build` | ✅ clean |
 | Browser tests | ✅ head, coordinator, team leader, member and Super Admin; desktop and 375 px |

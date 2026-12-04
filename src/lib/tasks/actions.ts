@@ -97,6 +97,12 @@ export async function createTask(form: FormData): Promise<ActionResult<string>> 
     p_primary: primary && assignees.includes(primary) ? primary : undefined,
   });
   if (error) return dateError(error) ?? fail(error, "Couldn't create the task.");
+  // Created from a support request: link it (RLS: the request's receiving managers who may manage this task).
+  const request = ids([form.get("request_id") ?? ""])[0];
+  if (request) {
+    const link = await supabase.from("support_request_tasks").insert({ request_id: request, task_id: data as string } as never);
+    if (link.error) return { ok: false, error: "The task was created but couldn't be linked to the request. Link it from the request page." };
+  }
   return done(data);
 }
 

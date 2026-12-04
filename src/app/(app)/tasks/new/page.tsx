@@ -20,6 +20,7 @@ export default async function NewTaskPage({ searchParams }: PageProps<"/tasks/ne
     );
   const team = typeof sp.team === "string" ? data.teams.find((t) => t.id === sp.team) : undefined;
   const committee = team?.committee_id ?? (typeof sp.committee === "string" ? sp.committee : undefined);
+  const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.slice(0, 2000) : undefined);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -28,7 +29,13 @@ export default async function NewTaskPage({ searchParams }: PageProps<"/tasks/ne
         <p className="text-sm text-muted-foreground">Say what&rsquo;s needed, by when, and who owns it.</p>
       </div>
       <TaskForm
-        defaults={{ committee_id: data.scopes.some((s) => s.committeeId === committee) ? committee : undefined, team_id: team?.id }}
+        defaults={{
+          committee_id: data.scopes.some((s) => s.committeeId === committee) ? committee : undefined,
+          team_id: team?.id,
+          title: one(sp.title)?.slice(0, 160),
+          description: one(sp.description),
+          request_id: one(sp.request),
+        }}
         scopes={data.scopes}
         teams={data.teams}
         categories={data.categories}

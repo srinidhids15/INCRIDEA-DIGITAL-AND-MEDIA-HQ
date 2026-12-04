@@ -15,8 +15,13 @@ import { dueBucket } from "@/lib/tasks/dates";
 import { ACTIVE, STATUSES, isActive } from "@/lib/tasks/workflow";
 import { workloadLevel, WORKLOAD_LABEL, type WorkloadLevel } from "@/lib/tasks/workload";
 import { getDuties, getEvents, getOpenRequests, getRequirements, type Duty, type EventRow, type RequirementRow } from "@/lib/events/queries";
-import { coverage, eventTiming, formatDay, formatTime } from "@/lib/events/schedule";
+import { coverage, eventTiming, formatDay, formatTime, istDay } from "@/lib/events/schedule";
 import { DutyStatusBadge } from "@/components/events/event-badges";
+import { getAvailability } from "@/lib/availability/queries";
+import { blocksDuring, dayState, dutyStatusLabel } from "@/lib/availability/availability";
+import { OPEN_REQUEST } from "@/lib/requests/requests";
+import { activityLabel } from "@/lib/projects/projects";
+import { formatDateTime } from "@/lib/tasks/dates";
 
 export const instant = false;
 
@@ -32,6 +37,26 @@ function TaskList({ tasks, now, empty }: { tasks: TaskRow[]; now: Date; empty: s
             <DueLabel task={t} now={now} />
             <TaskStatusBadge status={t.status} className="hidden sm:inline-flex" />
           </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Recent activity lines (from activity_feed). A plain function, not a component, for the React Compiler. */
+function feedList(rows: { at: string; action: string; label: string; kind: string; task_id: string | null; event_id: string | null; project_id: string | null; asset_id: string | null; request_id: string | null }[]) {
+  if (!rows.length) return <p className="text-sm text-muted-foreground">Nothing recent.</p>;
+  const href = (r: (typeof rows)[number]) =>
+    r.task_id ? `/tasks/${r.task_id}` : r.request_id ? `/requests/${r.request_id}` : r.asset_id ? `/assets/${r.asset_id}` : r.project_id ? `/projects/${r.project_id}` : r.event_id ? `/events/${r.event_id}` : "#";
+  return (
+    <ul className="divide-y text-sm">
+      {rows.map((r, i) => (
+        <li key={i} className="flex items-center justify-between gap-2 py-1.5">
+          <span className="min-w-0 truncate">
+            <Link href={href(r)} className="font-medium hover:underline">{r.label}</Link>{" "}
+            <span className="text-muted-foreground">{r.action.startsWith("status:") ? `→ ${r.action.slice(7).replace(/_/g, " ")}` : activityLabel(r.action)}</span>
+          </span>
+          <span className="shrink-0 text-xs text-muted-foreground">{formatDateTime(r.at)}</span>
         </li>
       ))}
     </ul>
@@ -79,6 +104,33 @@ export default async function HomePage() {
   ]);
   const now = new Date();
   const tc = taskAccess(session, teams);
+  // Phase 6 operations data: all RLS-bound, counted from real rows.
+  const myMembershipIds = memberships.map((m) => m.id);
+  const [avail, opsProjects, projectInvites, myProjectRows, requests, inReview, notes, feed] = edition
+    ? await Promise.all([
+        getAvailability(edition.id),
+        supabase.from("projects").select("id, name, status, committee_id").eq("edition_id", edition.id).then((r) => r.data ?? []),
+        supabase.from("project_committees").select("committee_id").eq("edition_id", edition.id).eq("status", "invited").then((r) => r.data ?? []),
+        myMembershipIds.length
+          ? supabase.from("project_members").select("project:projects(id, name, status)").in("membership_id", myMembershipIds).then((r) => r.data ?? [])
+          : Promise.resolve([]),
+        supabase.from("support_requests").select("id, status, from_committee_id, to_committee_id").eq("edition_id", edition.id).then((r) => r.data ?? []),
+        supabase.from("assets").select("committee_id").eq("edition_id", edition.id).eq("status", "under_review").then((r) => r.data ?? []),
+        supabase.from("notifications").select("id, title, link, read_at, created_at").eq("profile_id", profile.id).order("created_at", { ascending: false }).limit(5).then((r) => r.data ?? []),
+        can.anyAtLeast("coordinator")
+          ? supabase.rpc("activity_feed", { p_edition: edition.id, p_limit: 60 }).then((r) => r.data ?? [])
+          : Promise.resolve([]),
+      ])
+    : [null, [], [], [], [], [], [], []];
+  const today = istDay(now);
+  const awayToday = (pid: string) => dayState(avail?.blocksOf.get(pid) ?? [], today) === "away";
+  const openReq = (r: { status: string }) => OPEN_REQUEST.includes(r.status as never);
+  const liveEvents = events.filter((e) => eventTiming(e, now) === "ongoing");
+  const myProjects = [...new Map(
+    (myProjectRows as unknown as { project: { id: string; name: string; status: string } | null }[])
+      .flatMap((r) => (r.project ? [[r.project.id, r.project] as const] : [])),
+  ).values()].filter((p) => p.status !== "completed" && p.status !== "cancelled");
+
   const overdue = (t: TaskRow) => dueBucket(t, now) === "overdue";
   const waitingReview = (t: TaskRow) => t.status === "submitted" || t.status === "under_review";
   const mineTasks = tasks.filter((t) => tc.assigned(t));
@@ -160,6 +212,13 @@ export default async function HomePage() {
           {edition ? `${edition.name} workspace` : "No edition is active yet. A super admin needs to create one."}
         </p>
       </div>
+
+      {liveEvents.length > 0 && (
+        <Link href="/now" className="flex items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm hover:bg-muted/50">
+          <span className="flex items-center gap-2"><span className="size-2 rounded-full bg-emerald-500" aria-hidden /> {liveEvents.length} event{liveEvents.length > 1 ? "s" : ""} live now: {liveEvents.slice(0, 3).map((e) => e.name).join(", ")}</span>
+          <span className="shrink-0 text-muted-foreground">Now &amp; Next →</span>
+        </Link>
+      )}
 
       {/* Member view: everyone sees their own profile summary. */}
       <section className="grid gap-4 lg:grid-cols-3">
@@ -260,6 +319,49 @@ export default async function HomePage() {
           </div>
         </section>
       )}
+
+      {/* Member view: availability, projects, notifications, upcoming events of my committees. */}
+      {memberships.length > 0 && edition && (() => {
+        const st = avail?.statusOf.get(profile.id);
+        const away = blocksDuring(avail?.blocksOf.get(profile.id) ?? [], { from: now.toISOString(), to: new Date(now.getTime() + 60_000).toISOString() });
+        const myCommittees = new Set(memberships.map((m) => m.committee.id));
+        const upcoming = events.filter((e) => eventTiming(e, now) === "upcoming" && e.committees.some((c) => myCommittees.has(c.committee_id))).slice(0, 5);
+        return (
+          <section className="grid gap-4 lg:grid-cols-4">
+            <Card size="sm">
+              <CardHeader className="flex flex-row items-center justify-between"><CardTitle>Availability</CardTitle><Link href="/availability" className="text-xs text-muted-foreground hover:underline">Update</Link></CardHeader>
+              <CardContent className="space-y-1 text-sm">
+                <p>{away.length ? "On time off right now" : "Available"}</p>
+                <p className="text-muted-foreground">Live status: {st ? `${dutyStatusLabel(st.status)}${st.venue ? ` · ${st.venue}` : ""}` : "not set"}</p>
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardHeader className="flex flex-row items-center justify-between"><CardTitle>Upcoming events</CardTitle><Link href="/events" className="text-xs text-muted-foreground hover:underline">All</Link></CardHeader>
+              <CardContent>
+                {upcoming.length ? (
+                  <ul className="space-y-1.5 text-sm">{upcoming.map((e) => <li key={e.id} className="flex justify-between gap-2"><Link href={`/events/${e.id}`} className="truncate hover:underline">{e.name}</Link><span className="shrink-0 text-xs text-muted-foreground">{e.starts_at ? formatDay(e.starts_at) : ""}</span></li>)}</ul>
+                ) : <p className="text-sm text-muted-foreground">No upcoming events for your committees.</p>}
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardHeader className="flex flex-row items-center justify-between"><CardTitle>My projects</CardTitle><Link href="/projects/mine" className="text-xs text-muted-foreground hover:underline">All</Link></CardHeader>
+              <CardContent>
+                {myProjects.length ? (
+                  <ul className="space-y-1.5 text-sm">{myProjects.slice(0, 5).map((p) => <li key={p.id}><Link href={`/projects/${p.id}`} className="block truncate hover:underline">{p.name}</Link></li>)}</ul>
+                ) : <p className="text-sm text-muted-foreground">You&rsquo;re not on a project.</p>}
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardHeader className="flex flex-row items-center justify-between"><CardTitle>Notifications</CardTitle><Link href="/inbox" className="text-xs text-muted-foreground hover:underline">Inbox</Link></CardHeader>
+              <CardContent>
+                {notes.length ? (
+                  <ul className="space-y-1.5 text-sm">{notes.map((n) => <li key={n.id} className="truncate"><Link href={n.link ?? "/inbox"} className={n.read_at ? "text-muted-foreground hover:underline" : "font-medium hover:underline"}>{n.title}</Link></li>)}</ul>
+                ) : <p className="text-sm text-muted-foreground">Nothing new.</p>}
+              </CardContent>
+            </Card>
+          </section>
+        );
+      })()}
 
       {/* Events: my next duties; coordinators+ also see coverage gaps in their committees (super admins: all). */}
       {edition && (memberships.length > 0 || can.isSuper) && (() => {
@@ -365,6 +467,7 @@ export default async function HomePage() {
                 { label: "Overdue", value: open.filter(overdue).length, href: `/tasks?team=${team.id}&due=overdue`, tone: open.some(overdue) ? "text-destructive" : "" },
                 { label: "Pending assignment", value: teamTasks.filter((t) => t.status === "backlog" || t.status === "assigned").length, href: `/tasks?team=${team.id}&status=assigned` },
                 { label: "To review", value: teamTasks.filter((t) => waitingReview(t) && tc.actor(t).reviewer).length, href: `/tasks?team=${team.id}&scope=review` },
+                { label: "Duties next 7 days", value: duties.filter((d) => d.team_id === team.id && d.status !== "cancelled" && Date.parse(d.starts_at) > now.getTime() && Date.parse(d.starts_at) < now.getTime() + 7 * 86_400_000).length, href: "/duties" },
               ]}
             />
             <div className="grid gap-4 lg:grid-cols-2">
@@ -377,7 +480,10 @@ export default async function HomePage() {
                       return (
                         <li key={p.id} className="flex items-center justify-between gap-2">
                           <Link href={`/people/${p.id}`} className="truncate hover:underline">{p.full_name ?? p.email}</Link>
-                          <WorkloadBadge level={l.level} count={l.n} />
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            {awayToday(p.id) && <Badge variant="outline" className="text-muted-foreground">Away today</Badge>}
+                            <WorkloadBadge level={l.level} count={l.n} />
+                          </span>
                         </li>
                       );
                     })}
@@ -414,6 +520,18 @@ export default async function HomePage() {
               { label: "Pending approvals", value: tasks.filter(waitingReview).length, href: "/tasks?scope=review" },
             ]}
           />
+          <Stats
+            items={[
+              { label: "Active projects", value: opsProjects.filter((p) => p.status === "active").length, href: "/projects" },
+              { label: "Project invitations", value: projectInvites.length, href: "/projects" },
+              { label: "Open requests", value: requests.filter(openReq).length, href: "/requests" },
+              { label: "Assets in review", value: inReview.length, href: "/assets?status=under_review" },
+            ]}
+          />
+          <Card size="sm">
+            <CardHeader className="flex flex-row items-center justify-between"><CardTitle>Recent activity</CardTitle><Link href="/admin/audit" className="text-xs text-muted-foreground hover:underline">All activity</Link></CardHeader>
+            <CardContent>{feedList(feed.slice(0, 8))}</CardContent>
+          </Card>
           <div className="grid gap-4 lg:grid-cols-3">
             <Card size="sm">
               <CardHeader><CardTitle>Committee progress</CardTitle></CardHeader>
@@ -498,6 +616,15 @@ export default async function HomePage() {
                 { label: "Pending invites", value: pendingInvites.filter((i) => i.committee_id === c.id).length, href: "/people/invites" },
               ]}
             />
+            <Stats
+              items={[
+                { label: "Away today", value: active.filter((p) => awayToday(p.id)).length, href: `/availability?committee=${c.id}` },
+                { label: "Active projects", value: opsProjects.filter((p) => p.committee_id === c.id && p.status === "active").length, href: "/projects" },
+                { label: "Creative approvals", value: inReview.filter((a) => a.committee_id === c.id).length, href: `/assets?committee=${c.id}&status=under_review` },
+                { label: "Requests in", value: requests.filter((r) => r.to_committee_id === c.id && openReq(r)).length, href: "/requests?box=incoming" },
+                { label: "Requests out", value: requests.filter((r) => r.from_committee_id === c.id && openReq(r)).length, href: "/requests?box=outgoing" },
+              ]}
+            />
             <div className="grid gap-4 lg:grid-cols-3">
               <Card size="sm">
                 <CardHeader><CardTitle>Tasks by status</CardTitle></CardHeader>
@@ -542,6 +669,23 @@ export default async function HomePage() {
                     <p className="text-sm text-muted-foreground">Nobody is above normal workload.</p>
                   )}
                 </CardContent>
+              </Card>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-3">
+              <Card size="sm">
+                <CardHeader className="flex flex-row items-center justify-between"><CardTitle>Team distribution</CardTitle><Link href="/teams" className="text-xs text-muted-foreground hover:underline">Teams</Link></CardHeader>
+                <CardContent>
+                  <ul className="space-y-1.5 text-sm">
+                    {teams.filter((t) => t.committee_id === c.id && t.is_active).map((t) => (
+                      <li key={t.id} className="flex justify-between gap-2"><Link href={`/teams/${t.id}`} className="truncate hover:underline">{t.name}</Link><span className="tabular-nums">{active.filter((p) => p.memberships.some((m) => m.team_ids.includes(t.id))).length}</span></li>
+                    ))}
+                    <li className="flex justify-between gap-2 text-muted-foreground"><span>No team</span><span className="tabular-nums">{active.filter((p) => !p.memberships.some((m) => m.committee_id === c.id && m.team_ids.length)).length}</span></li>
+                  </ul>
+                </CardContent>
+              </Card>
+              <Card size="sm" className="lg:col-span-2">
+                <CardHeader className="flex flex-row items-center justify-between"><CardTitle>Recent committee activity</CardTitle><Link href={`/admin/audit?committee=${c.id}`} className="text-xs text-muted-foreground hover:underline">All</Link></CardHeader>
+                <CardContent>{feedList(feed.filter((r) => r.committee_id === c.id).slice(0, 6))}</CardContent>
               </Card>
             </div>
             {incompleteHere.length > 0 && (

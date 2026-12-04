@@ -1,6 +1,6 @@
 # Dev handoff — INCREDIA DIGITAL AND MEDIA HQ
 
-Read this first in every new session (after `CLAUDE.md`). Last updated: 2026-12-04, end of Phase 4.
+Read this first in every new session (after `CLAUDE.md`). Last updated: 2026-12-04, end of Phase 5.
 
 ## Project status
 | Phase | Status |
@@ -10,7 +10,8 @@ Read this first in every new session (after `CLAUDE.md`). Last updated: 2026-12-
 | 2 — Task Management | ✅ Completed |
 | 3 — Event Management & Coverage | ✅ Completed |
 | 4 — Availability & Scheduling | ✅ Completed |
-| 5 — to be confirmed with the user | ⏭ **Next** (not started) |
+| 5 — Collaboration & Asset Library | ✅ Completed |
+| 6 — to be confirmed with the user | ⏭ **Next** (not started) |
 
 ## Tech stack
 Next.js 16.5 (App Router, Cache Components, React Compiler, Turbopack), React 19, TypeScript, Tailwind CSS v4, shadcn/ui on Base UI, lucide-react, sonner, next-themes. Supabase: Postgres 17, Auth (magic link), Storage, `pg_cron`; `@supabase/ssr` clients typed from `src/lib/database.types.ts`. Tests: Node's built-in test runner (unit) and SQL RLS scripts (`supabase/tests/`).
@@ -20,6 +21,7 @@ Next.js 16.5 (App Router, Cache Components, React Compiler, Turbopack), React 19
 - **People (P1):** directory with smart skill search; profiles (skills/software with 1–4 levels and verification, equipment, portfolio, private phone); onboarding; invitations (pending/accepted/expired/revoked); teams (multi-team, leaders); committee pages; Skills Library; role dashboards.
 - **Tasks (P2):** create/assign (multiple assignees, primary, skill + workload recommendations); an 11-status lifecycle enforced in SQL; submissions, versioned reviews and revisions; comments with @mentions; dependencies; files (private bucket) and links; list/board/calendar; workload bands; task settings; inbox notifications and deadline reminders.
 - **Availability (P4):** time off blocks (default available), fest-day shifts (members prefer, coordinators/heads confirm, capacity), live duty status; `/availability` page with a people × days grid; directory column, profile card, workload "Away today"; feeds `recommend()` and `duty_conflicts()`.
+- **Projects & assets (P5):** cross-committee project workspaces (`/projects`, `/projects/mine`, `/projects/shared`, `/projects/[id]`): lead committee + invited/joined committees, Owner/Contributor/Viewer members, linked tasks (read-only summaries) and events, updates/announcements with pins, comments and @mentions, activity. Asset library (`/assets`, `/assets/[id]`): admin-managed categories, collections, files (≤50 MB, private `assets` bucket) or Drive links, append-only versions, links to projects/events/tasks/collections, review status + usage clearance, archive/restore, server-side search/filter/pagination, grid/list.
 - **Events (P3):** events with multi-day sessions and statuses; per-committee coverage requirements; duties with clash detection and authorised overrides; member confirm/change-request flow; SMC content schedule, Digital creatives, Media equipment plan; deliverables linked to tasks; duty schedule, calendar, coverage planner, my assignments, event settings; event notifications and reminders.
 
 ## Database (migrations, in order — never edit; add new ones)
@@ -33,12 +35,14 @@ Next.js 16.5 (App Router, Cache Components, React Compiler, Turbopack), React 19
 8. `20261208000000_event_cancel_reason.sql` — cancelled duties carry the event's reason.
 9. `20261209000000_availability.sql` — `unavailability`, `shifts`, `shift_signups`, `duty_status`; helpers `can_view_availability`, `can_manage_availability`, `is_own_membership`, `can_view_signup`; `shift_signups_check` trigger.
 10. `20261209000100_availability_conflicts.sql` — `duty_conflicts()` returns `unavailable`; `event_assignments_check` treats it as a hard clash (override by coordinator+).
+11. `20261210000000_projects_assets.sql` — `projects`, `project_committees`, `project_members`, `project_tasks`, `project_events`, `project_posts`, `project_comments`, `asset_categories` (seeded), `asset_collections`, `assets`, `asset_versions`, `asset_links`, `collab_activity`; `notifications.project_id`; `tasks (id, edition_id)` unique key; private `assets` bucket; helpers `project_role`, `can_view_project`, `can_manage_project`, `can_contribute_project`, `manages_project_committee`, `can_view_asset`, `can_edit_asset`, `curates_assets`; functions `create_project`, `pin_project_post`, `project_task_summaries`, `project_progress`, `set_asset_status`; triggers for activity, notifications, versions and task→asset status sync.
 
 Key relationships:
 - Edition → `edition_committees` → memberships (profile × committee × edition) → `team_members` / `task_assignments` / `event_assignments`.
 - Composite FKs including `edition_id` (and `committee_id`) keep children in the same edition/committee; e.g. coverage rows reference `event_committees(event_id, committee_id, edition_id)`.
 - `tasks.event_id` is optional (`on delete set null`), and the task's committee must take part in the event. Deliverables and content items point at tasks; their approval state comes from the task.
-- `notifications` (one inbox) is shared by tasks and events, with dedupe keys.
+- `notifications` (one inbox) is shared by tasks, events and projects/assets, with dedupe keys.
+- Projects link to tasks/events (never copy them); assets link to many contexts via `asset_links` (one row per target). An asset with `task_id` takes its review status from that task (`tasks_sync_assets`).
 
 ## Architecture & permissions
 - **Proxy** (`src/proxy.ts`): refreshes the session cookie, redirects signed-out users. Not a security boundary.
@@ -53,14 +57,16 @@ Key relationships:
 - Availability: visibility follows §3 (self / team / team leader's committee / coordinator+ all) — mirrored for UI in `canSeeAvailability()` (`src/lib/availability/availability.ts`); blocks are a hard clash in `event_assignments_check`.
 - Event functions: `create_event`, `duty_conflicts`, `confirm_duty`, `resolve_duty_request`, `send_event_reminders`; trigger `event_assignments_check` (refuses clashes unless a coordinator+ gives an override reason; auto-links requirements), the cancellation cascade, the notification triggers.
 - Recommendations: `src/lib/tasks/recommend.ts` (tasks and duty dialog), now with an optional `window` that sinks and flags people with overlapping time off. They only suggest; nothing is auto-assigned.
+- Projects/assets: project access never grants task rights (`project_task_summaries` shows titles/status only); asset status/clearance change only via `set_asset_status()`; versions are insert-only; hard delete = Super Admin + archived only; storage deletes for asset files are Super Admin only.
 - `pg_cron` jobs: `task-deadline-reminders` and `event-reminders` (every 15 min).
 - Phone privacy (`profile_private`, `can_see_private`) must not be weakened.
 
 ## Verification (latest, 2026-12-04, local)
-RLS 378/378 (availability 58, core 34, people 101, tasks 101, events 84) · unit 38/38 · db lint and advisors clean · tsc, ESLint, `next build` clean · browser-tested as head, coordinator, team leader, member and Super Admin, desktop and 375 px.
+RLS 470/470 (projects_assets 92, availability 58, core 34, people 101, tasks 101, events 84) · unit 46/46 · db lint and advisors clean · tsc, ESLint, `next build` clean · browser-tested as head, coordinator, team leader, member and Super Admin, desktop and 375 px.
 
 ## Known limitations (relevant)
 - **Availability gaps:** no recurring weekly class slots, no QR check-in, no directory availability filter, shifts don't feed clash detection, no fest-day "now & next" board yet.
+- **Projects/assets:** files over 50 MB must be Drive links (no resumable upload); no collection nesting; project list loads the edition's projects in memory; no video thumbnails beyond the browser's first frame; a failed version record after a successful upload can leave an unreferenced file (`shortcut:` in `upload-dialog.tsx`).
 - **Workload page** overflows ~65 px at 375 px (its table; pre-existing).
 - Lists (directory, tasks, events, duties) load the whole edition and filter in memory (`shortcut:` comments); fine at fest scale.
 - Event planner sections are keyed by committee slug (`src/lib/events/constants.ts`).
@@ -68,9 +74,9 @@ RLS 378/378 (availability 58, core 34, people 101, tasks 101, events 84) · unit
 - In-app notifications only (no email/push/realtime). Google OAuth needs credentials. Invite emails need production SMTP. No remote Supabase project exists yet.
 - Full list: `docs/progress-history.md` → "Known limitations / open items".
 
-## Next phase — Phase 5 (not started)
-Scope not decided yet. Confirm it with the user before starting. Candidates from `docs/ARCHITECTURE.md` §18 that aren't built: dashboards with charts (§7), cross-committee requests (the nav item "Requests" is `soon`), Brand Kit, Reports, Activity/Admin (all `soon` in `src/components/shell/nav.ts`), the fest-day "now & next" board (§9.4).
+## Next phase — Phase 6 (not started)
+Scope not decided yet. Confirm it with the user before starting. Candidates from `docs/ARCHITECTURE.md` §18 that aren't built: dashboards with charts (§7), cross-committee requests (nav "Requests" is `soon`), Brand Kit (could build on the asset library's Branding category/collection), Reports, Activity/Admin (all `soon` in `src/components/shell/nav.ts`), the fest-day "now & next" board (§9.4).
 
-## Next action (for the Phase 5 session)
-1. Ask the user which scope Phase 5 covers; read only those sections of `docs/ARCHITECTURE.md`.
+## Next action (for the Phase 6 session)
+1. Ask the user which scope Phase 6 covers; read only those sections of `docs/ARCHITECTURE.md`.
 2. Follow the same order: forward-only migration → RLS tests → UI → wiring → the verification checklist in `CLAUDE.md` → update this file, `PROJECT_PROGRESS.md` and `docs/progress-history.md`.

@@ -336,6 +336,45 @@ What the browser tests covered:
 - Page: `src/app/(app)/availability/` (`page.tsx`, `availability-ui.tsx`).
 - Changed: `nav.ts` (Availability is live); `src/lib/tasks/recommend.ts` + test (window/away); `tasks/form-data.ts`, `tasks/task-form.tsx`; `events/[id]/page.tsx`, `planner-ui.tsx`; `src/lib/events/actions.ts` (`Conflict` kind); `people/page.tsx` (column); `people/[id]/page.tsx` (card + PGRST200 fix); `tasks/workload/page.tsx`; generated database types.
 
+## Phase 5 — Collaboration & Asset Library (2026-12-04)
+
+### Features
+- **Project workspaces** (`/projects`, `/projects/mine`, `/projects/shared`, `/projects/[id]` with Overview · Updates · Assets · Activity): name, description, cover image, owner, lead committee, start/target dates, priority, status. Coordinators/heads create projects for their committee (`create_project`, creator becomes Owner).
+- **Cross-committee collaboration:** owners invite committees; the invited committee's coordinator/head accepts (or declines/leaves) and staffs it from their own members. Roles Owner / Contributor / Viewer; the lead committee's head also manages. Coordinators/heads of a participating committee can view without being members.
+- **Linked work, not copies:** tasks and events are linked; other committees see linked tasks only as title/status/due summaries (`project_task_summaries`) and can't open or change them. Progress counts approved/completed tasks (`project_progress`).
+- **Updates:** updates (contributors) and announcements (owners), reference links, `@Full Name` mentions (resolved against project members only), comments, pinning by owners, activity history. No real-time chat; task comments stay in Tasks.
+- **Asset library** (`/assets`, `/assets/[id]`): categories are data (seeded Photography/Videography/Digital/Social Media groups; heads and Super Admin add/disable), collections (coordinator+), upload several files at once (one asset each) or a Drive/external link, tags, visibility (edition / committee + linked projects / restricted), owning committee, associated task.
+- **Versions:** append-only (`asset_versions`): number, uploader, date, change note, task and approval reference (a submission of that task). A new version never overwrites; a manually approved asset drops back to Draft/Internal.
+- **Usage status:** Draft / Under review / Approved / Published / Archived. Task-linked assets take their review state from the task workflow (`tasks_sync_assets`); otherwise coordinators/heads approve and publish. Clearance labels Internal only / Approved for social media / Approved for public distribution / Restricted; social/public require approval. Archive/restore keep history; hard delete is Super Admin + archived only, with a typed confirmation.
+- **Search:** server-side filtering and pagination (24 per page) over name, file name, description, tags, category, committee, event, project, collection, uploader, upload date range, status and "revised (v2+)"; grid (image/video thumbnails via signed URLs) and list views.
+- **Notifications** (existing inbox, `notifications.project_id`): project invitations (to the committee's managers), membership added/changed/removed, updates/announcements (members), mentions (instead of, not in addition to, the update notice), comments on your update, committee joined, new asset versions (deduped per version), approval of your asset (deduped per status). Metadata edits don't notify.
+- Nav: Projects group with Projects, My Projects, Shared With Me, Asset Library.
+
+### Database (forward-only; earlier migrations untouched)
+- `20261210000000_projects_assets.sql`: tables listed in DEV_HANDOFF; composite FKs carry `edition_id` (and `committee_id`) — e.g. members reference `memberships (id, edition_id, committee_id)` and `project_committees (project_id, committee_id)`, so only joined committees' active members can be added; `asset_links` has exactly one target and is unique per (asset, target). Added `tasks (id, edition_id)` unique key for edition-safe links.
+- **Storage:** new private bucket `assets` (50 MB, JPG/PNG/WebP/GIF/PDF/MP4/WebM/MOV/MP3/WAV/ZIP; no SVG). Paths `<asset id>/<file>` and `projects/<project id>/<cover>`. Read = can view the asset/project; upload = can edit the asset / manage the project; delete = Super Admin (covers: project managers). Downloads and previews use 1-hour signed URLs. Existing avatar/portfolio/task-files/event-covers buckets unchanged.
+
+### RLS policies
+- Projects and their children: read `can_view_project`; projects updated only by managers (column grants, created via RPC); committee invites by managers, acceptance only by that committee's coordinator+; members added by managers or (non-owner) by the member's committee coordinator+; last-owner guard; members may leave.
+- Assets: read `can_view_asset` (plus the uploader inline, needed for insert…returning); insert into your own committee only; edit by uploader, committee coordinator+, the associated task's assignees, Super Admin; `status`/`clearance` not grantable (only `set_asset_status`); versions insert-only; `collab_activity` written only by triggers, readable by project/asset viewers (project rows only by project viewers).
+
+### Verification — 2026-12-04 (local only)
+- `db reset` (11 migrations + seed: 2 projects, posts/comments, 3 collections, 7 link-based assets) · RLS 470/470 (new `rls_projects_assets.sql`: 92 checks — visibility per role, creation, invites/acceptance, staffing, owner guard, task isolation, mentions not leaking, pins, asset visibility/editing, versions immutable, status derived from tasks, archive/restore, delete safeguards, links, categories/collections, storage read/insert, activity) · unit 46/46 · db lint/advisors clean · tsc, ESLint, build clean.
+- Browser: Rohan (Media head) accepted the Branding invite, staffed it, posted with a mention, uploaded 2 files, approved, cleared for social, added v2 (reset to Draft), archived/restored, downloaded via signed URL; Pooja (member, viewer) read-only + comments, Storage API delete refused; Kavya (team leader, contributor) linked a task; Karthik (SMC coordinator) sees the shared project and its linked Media assets, Branding Kit 404; Super Admin sees all and hard-deleted an archived asset with its files. Desktop and 375 px; all earlier routes 200.
+
+### Bugs found and fixed during Phase 5
+- Asset insert…returning failed RLS (`can_view_asset` can't see the row being inserted) → uploader checked inline in the read policy; regression check added.
+- Hard delete left files behind (Storage can't delete objects of an asset that's already gone) → files removed first, after checking Super Admin + archived.
+- Project/asset pages overflowed at 375 px (grid column grew to a select's width) → `grid-cols-1`.
+- PostgREST embeds needed direct `committee_id → committees` FKs; project list progress hid other committees' tasks → definer `project_progress`.
+
+### Phase 5 files
+- `supabase/migrations/20261210000000_projects_assets.sql`, `supabase/tests/rls_projects_assets.sql`, `supabase/seed.sql` (Phase 5 block).
+- `src/lib/projects/{projects,queries,actions}.ts`, `src/lib/assets/{assets,queries,actions}.ts`, `src/lib/assets/assets.test.ts`.
+- `src/components/projects/{project-list,project-dialog}.tsx`, `src/components/assets/{asset-grid,asset-ui,upload-dialog}.tsx`.
+- `src/app/(app)/projects/{page,mine/page,shared/page,[id]/page,[id]/project-ui}.tsx`, `src/app/(app)/assets/{page,[id]/page}.tsx`.
+- Modified: `src/components/shell/nav.ts`, `src/components/events/url-filters.tsx` (grid view icon, date inputs), `src/lib/database.types.ts`.
+
 ## Auth architecture (layers)
 
 1. **Proxy** (`src/proxy.ts`): refreshes the session cookie and redirects signed-out visitors. Convenience only, not the security boundary.
@@ -362,6 +401,7 @@ Only `NEXT_PUBLIC_SUPABASE_URL` and the publishable key reach the browser. No se
 - **Equipment** is planning only: there's no check-out/return flow or college inventory module.
 - **Event posters** are public-read like other images; anyone with the URL can view them.
 - **Availability** (Phase 4): there are no recurring weekly class slots (blocks are one-off date ranges); no QR check-in at the committee desk; the directory has an availability column but no availability filter; shifts don't feed clash detection (only blocks do); live status has no "now & next" fest-day board yet (§9.4). The page loads the whole edition (`shortcut:` in `src/lib/availability/queries.ts`).
+- **Projects & assets** (Phase 5): uploads are capped at 50 MB with no resumable upload, so raw/long video must be a Drive link; collections are flat (no nesting); the project list loads the edition's projects in memory (`shortcut:` in `src/lib/projects/queries.ts`); a version-record failure after a successful upload can leave an unreferenced file (`shortcut:` in `upload-dialog.tsx`); team leaders have no special asset rights beyond being a contributor/uploader; no bulk download or zip export.
 - **Workload page at 375 px** overflows horizontally by about 65 px because of its table (this predates Phase 4).
 - **Recurring tasks, subtasks, time tracking and task templates** were not in scope.
 - Calendar shows deadlines only (no start-to-deadline spans).
@@ -382,3 +422,10 @@ npm test                  # unit tests
 Seeded logins (local only, sign in by email link via Mailpit): `admin@example.com` (Super Admin), `rohan.kamath@example.com` (Media head), `ishaan.prabhu@example.com` (Media coordinator), `meera.pai@example.com` (SMC team leader), `nikhil.bhat@example.com` (member). Pending invite to try onboarding: `priya.new@example.com`.
 
 Mailpit (sign-in emails): http://127.0.0.1:54324 · Studio: http://127.0.0.1:54323
+
+## Phase 6 — Operations, analytics & fest-day command center (2026-12-04, partial handoff)
+- Migration `20261211000000_operations.sql`: `support_requests` (+ `_members`, `_tasks`, `_comments`), `set_request_status()`, `request_task_summaries()`, private `requests` bucket; `brand_resources` + `can_manage_brand()` (Super Admin / Digital head) + private `brand` bucket; invoker analytics RPCs (`analytics_tasks/_members/_skills/_events/_collab`) and `activity_feed()`; `collab_activity.request_id`.
+- Pages: `/now` (Now & Next, 60 s refresh, stale warning), `/requests`, `/requests/[id]`, `/brand`, `/analytics`, `/reports` + `/reports/export` (CSV / Excel CSV / print-to-PDF), `/admin/audit`; dashboard extended per role; tasks created from a request auto-link.
+- Verified: RLS 533/533 (new `rls_operations.sql` 63), unit 55/55, tsc, ESLint, build, lint/advisors clean. Browser: Super Admin, Digital head (request lifecycle, task link, staffing, attachment, brand publish), SMC coordinator (analytics vs DB, exports), SMC member (denials, export 403, 375 px).
+- Not yet done: auto-refresh timer observed live, team-leader browser pass, regression pass of earlier pages, DEV_HANDOFF/PROJECT_PROGRESS rewrite, final feature inventory.
+- Known limits: request attachments are files ≤10 MB (no asset-library link); print/PDF covers the first 300 rows; brand kit is global (not per edition); no Brand Kit activity log beyond version/updated_by.
