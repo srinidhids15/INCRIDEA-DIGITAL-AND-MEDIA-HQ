@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,10 +20,27 @@ const ERRORS: Record<string, string> = {
 
 export const instant = false;
 
+/** Supabase happily redirects to a disabled provider (raw 400 page), so ask Auth which ones are on. */
+async function googleEnabled() {
+  try {
+    const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/settings`, {
+      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY! },
+      cache: "no-store",
+    });
+    return res.ok && (await res.json()).external?.google === true;
+  } catch {
+    return false;
+  }
+}
+
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
+  await connection();
   const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  if (data?.claims) redirect("/");
+  // getUser (checked with the Auth server), not getClaims: a still-valid JWT for a deleted user
+  // would otherwise bounce between here and the app forever.
+  const { data } = await supabase.auth.getUser();
+  if (data.user) redirect("/");
+  const showGoogle = await googleEnabled();
 
   const params = await searchParams;
   const error = typeof params.error === "string" ? ERRORS[params.error] : undefined;
@@ -52,22 +70,26 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           </div>
         ) : (
           <div className="space-y-4">
-            <form action={signInWithGoogle}>
-              <Button type="submit" className="h-10 w-full">
-                Continue with Google
-              </Button>
-            </form>
+            {showGoogle && (
+              <>
+                <form action={signInWithGoogle}>
+                  <Button type="submit" className="h-10 w-full">
+                    Continue with Google
+                  </Button>
+                </form>
 
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="h-px flex-1 bg-border" />
-              or
-              <span className="h-px flex-1 bg-border" />
-            </div>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" />
+                  or
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              </>
+            )}
 
             <form action={signInWithEmail} className="space-y-2">
               <label htmlFor="email" className="sr-only">College email</label>
               <Input id="email" name="email" type="email" required autoComplete="email" placeholder="you@college.edu" className="h-10" />
-              <Button type="submit" variant="outline" className="h-10 w-full">
+              <Button type="submit" variant={showGoogle ? "outline" : "default"} className="h-10 w-full">
                 Email me a sign-in link
               </Button>
             </form>

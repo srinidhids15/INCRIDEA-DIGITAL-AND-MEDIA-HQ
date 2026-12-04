@@ -13,10 +13,12 @@ export async function proxy(request: NextRequest) {
     {
       cookies: {
         getAll: () => request.cookies.getAll(),
-        setAll(toSet) {
+        setAll(toSet, headers) {
           toSet.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
           toSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+          // no-store headers: a CDN must never cache a response carrying someone's session cookie.
+          Object.entries(headers).forEach(([key, value]) => response.headers.set(key, value));
         },
       },
     },
@@ -29,7 +31,10 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";
-    return NextResponse.redirect(url);
+    const redirect = NextResponse.redirect(url);
+    // Carry over any cookie changes (e.g. a cleared expired session) so the browser doesn't keep stale tokens.
+    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    return redirect;
   }
   return response;
 }

@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { emailAllowed } from "@/lib/auth";
+import { sendSignInLink } from "@/lib/mailer";
 
 async function callbackUrl() {
   const h = await headers();
@@ -29,11 +30,7 @@ export async function signInWithEmail(formData: FormData) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/login?error=invalid_email");
   if (!emailAllowed(email)) redirect("/login?error=domain");
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: await callbackUrl() },
-  });
+  const error = await sendSignInLink(email);
   if (error) redirect("/login?error=email_failed");
   redirect("/login?sent=1");
 }

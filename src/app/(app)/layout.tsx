@@ -11,6 +11,8 @@ export const instant = false;
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const { profile, edition, memberships } = await getSession();
   if (!profile.is_super_admin && memberships.length === 0) redirect("/no-access");
+  // New members finish a short profile setup first (invite acceptance → profile → skills).
+  if (!profile.onboarded_at && memberships.length > 0) redirect("/onboarding");
 
   const supabase = await createClient();
   const { data: committees } = edition
@@ -25,6 +27,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <AppSidebar
         user={{ name: profile.full_name ?? profile.email, email: profile.email, avatarUrl: profile.avatar_url }}
         committees={(committees ?? []).map((r) => r.committee as unknown as { slug: string; short_name: string; color: string })}
+        isCoordinator={memberships.some((m) => m.role === "head" || m.role === "coordinator")}
         isHead={memberships.some((m) => m.role === "head")}
         isSuperAdmin={profile.is_super_admin}
       />

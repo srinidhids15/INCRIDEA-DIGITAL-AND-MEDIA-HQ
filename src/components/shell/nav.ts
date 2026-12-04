@@ -1,6 +1,6 @@
 import {
   Activity, CalendarClock, CalendarDays, CheckSquare, FileBarChart, GitPullRequestArrow,
-  Home, Inbox, ListTodo, Palette, Settings, Users, UsersRound, type LucideIcon,
+  Home, Inbox, ListTodo, MailPlus, Palette, Settings, Sparkles, Users, UsersRound, type LucideIcon,
 } from "lucide-react";
 
 export type NavItem = {
@@ -10,7 +10,7 @@ export type NavItem = {
   /** Not built yet: shown greyed out so the structure is visible. Flip off as each phase lands. */
   soon?: boolean;
   /** Who sees it. Default: everyone. */
-  minRole?: "head" | "super_admin";
+  minRole?: "coordinator" | "head" | "super_admin";
 };
 
 export const NAV: { label?: string; items: NavItem[] }[] = [
@@ -32,8 +32,10 @@ export const NAV: { label?: string; items: NavItem[] }[] = [
   {
     label: "People",
     items: [
-      { title: "Directory", href: "/people", icon: Users, soon: true },
-      { title: "Teams", href: "/teams", icon: UsersRound, soon: true },
+      { title: "Directory", href: "/people", icon: Users },
+      { title: "Teams", href: "/teams", icon: UsersRound },
+      { title: "Invitations", href: "/people/invites", icon: MailPlus, minRole: "coordinator" },
+      { title: "Skills Library", href: "/admin/skills", icon: Sparkles, minRole: "head" },
       { title: "Availability", href: "/availability", icon: CalendarClock, soon: true },
     ],
   },

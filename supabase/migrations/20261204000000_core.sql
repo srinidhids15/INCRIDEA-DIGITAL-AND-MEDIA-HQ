@@ -66,7 +66,7 @@ create table public.profile_private (
 create table public.teams (
   id                  uuid primary key default gen_random_uuid(),
   edition_id          uuid not null,
-  committee_id        uuid not null,
+  committee_id        uuid not null references public.committees (id),
   name                text not null,
   description         text,
   lead_membership_id  uuid,
@@ -80,7 +80,7 @@ create table public.memberships (
   id            uuid primary key default gen_random_uuid(),
   profile_id    uuid not null references public.profiles (id) on delete cascade,
   edition_id    uuid not null,
-  committee_id  uuid not null,
+  committee_id  uuid not null references public.committees (id),
   role          public.member_role not null default 'member',
   team_id       uuid,
   status        text not null default 'active' check (status in ('active', 'inactive')),
@@ -100,7 +100,7 @@ create table public.invites (
   id            uuid primary key default gen_random_uuid(),
   email         text not null check (email = lower(email)),
   edition_id    uuid not null,
-  committee_id  uuid not null,
+  committee_id  uuid not null references public.committees (id),
   role          public.member_role not null default 'member',
   team_id       uuid,
   invited_by    uuid references public.profiles (id) on delete set null,
@@ -262,38 +262,41 @@ alter table public.invites            enable row level security;
 
 -- Reference data: readable by any signed-in user, writable by super admin.
 create policy "read" on public.editions for select to authenticated using (true);
-create policy "admin write" on public.editions for all to authenticated
-  using (public.is_super_admin()) with check (public.is_super_admin());
+create policy "insert" on public.editions for insert to authenticated with check (public.is_super_admin());
+create policy "update" on public.editions for update to authenticated using (public.is_super_admin()) with check (public.is_super_admin());
+create policy "delete" on public.editions for delete to authenticated using (public.is_super_admin());
 
 create policy "read" on public.committees for select to authenticated using (true);
-create policy "admin write" on public.committees for all to authenticated
-  using (public.is_super_admin()) with check (public.is_super_admin());
+create policy "insert" on public.committees for insert to authenticated with check (public.is_super_admin());
+create policy "update" on public.committees for update to authenticated using (public.is_super_admin()) with check (public.is_super_admin());
+create policy "delete" on public.committees for delete to authenticated using (public.is_super_admin());
 
 create policy "read" on public.edition_committees for select to authenticated using (true);
-create policy "admin write" on public.edition_committees for all to authenticated
-  using (public.is_super_admin()) with check (public.is_super_admin());
+create policy "insert" on public.edition_committees for insert to authenticated with check (public.is_super_admin());
+create policy "update" on public.edition_committees for update to authenticated using (public.is_super_admin()) with check (public.is_super_admin());
+create policy "delete" on public.edition_committees for delete to authenticated using (public.is_super_admin());
 
 -- Directory: visible to members of the active edition (and to yourself).
 create policy "read" on public.profiles for select to authenticated
-  using (id = auth.uid() or public.is_edition_member());
+  using (id = (select auth.uid()) or public.is_edition_member());
 create policy "update self" on public.profiles for update to authenticated
-  using (id = auth.uid()) with check (id = auth.uid());
+  using (id = (select auth.uid())) with check (id = (select auth.uid()));
 
 create policy "read" on public.profile_private for select to authenticated
   using (public.can_see_private(profile_id));
 create policy "update self" on public.profile_private for update to authenticated
-  using (profile_id = auth.uid()) with check (profile_id = auth.uid());
+  using (profile_id = (select auth.uid())) with check (profile_id = (select auth.uid()));
 
 -- Teams: members of that edition read; coordinators+ of the committee write.
 create policy "read" on public.teams for select to authenticated
   using (public.is_edition_member(edition_id));
-create policy "write" on public.teams for all to authenticated
-  using (public.has_role_at_least(committee_id, 'coordinator', edition_id))
-  with check (public.has_role_at_least(committee_id, 'coordinator', edition_id));
+create policy "insert" on public.teams for insert to authenticated with check (public.has_role_at_least(committee_id, 'coordinator', edition_id));
+create policy "update" on public.teams for update to authenticated using (public.has_role_at_least(committee_id, 'coordinator', edition_id)) with check (public.has_role_at_least(committee_id, 'coordinator', edition_id));
+create policy "delete" on public.teams for delete to authenticated using (public.has_role_at_least(committee_id, 'coordinator', edition_id));
 
 -- Memberships: visible within the edition; role changes follow can_grant_role on both old and new row.
 create policy "read" on public.memberships for select to authenticated
-  using (profile_id = auth.uid() or public.is_edition_member(edition_id));
+  using (profile_id = (select auth.uid()) or public.is_edition_member(edition_id));
 create policy "insert" on public.memberships for insert to authenticated
   with check (public.can_grant_role(committee_id, role, edition_id));
 create policy "update" on public.memberships for update to authenticated
@@ -306,6 +309,6 @@ create policy "delete" on public.memberships for delete to authenticated
 create policy "read" on public.invites for select to authenticated
   using (public.has_role_at_least(committee_id, 'coordinator', edition_id));
 create policy "insert" on public.invites for insert to authenticated
-  with check (public.can_grant_role(committee_id, role, edition_id) and invited_by = auth.uid());
+  with check (public.can_grant_role(committee_id, role, edition_id) and invited_by = (select auth.uid()));
 create policy "delete" on public.invites for delete to authenticated
   using (public.can_grant_role(committee_id, role, edition_id));

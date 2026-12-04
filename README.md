@@ -39,6 +39,10 @@ Without super admin or a committee invite you'll see the "not on a committee yet
 - Migrations: `supabase/migrations/`. New one: `npx supabase migration new <name>`. Reset local DB: `npx supabase db reset`.
 - Every table has Row-Level Security. Permission helpers (`is_super_admin`, `my_role`, `has_role_at_least`, `can_grant_role`, …) live in the core migration; use them in new policies.
 - Invites become memberships automatically on sign-in (`accept_my_invites()`).
+- Tests: `npm run test:rls` (RLS, 135 checks; transactional, run on a freshly reset local DB) and `npm test` (unit tests).
+- After a schema change: `npm run gen:types` to refresh `src/lib/database.types.ts`.
+- Sign-in emails use `supabase/templates/magic_link.html`, which links to `/auth/confirm?token_hash=…`, so links work across devices. Production needs the same template, the right Site URL, and custom SMTP.
+- Performance/security advisor: `npx supabase db advisors` (should report 0 findings).
 
 ## Brand
 
