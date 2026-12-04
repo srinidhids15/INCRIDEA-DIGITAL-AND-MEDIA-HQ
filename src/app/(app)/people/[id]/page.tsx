@@ -15,6 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { CommitteeTag, Level, PersonAvatar, RoleBadge, StatusBadge } from "@/components/people/badges";
+import { DutyStatusBadge } from "@/components/events/event-badges";
+import { formatDay, formatTime } from "@/lib/events/schedule";
 import { MembershipControls, VerifyToggle } from "./controls";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -55,6 +57,18 @@ export default async function ProfilePage({ params }: PageProps<"/people/[id]">)
   if (!p) notFound(); // missing, or hidden by RLS
 
   const memberships = membershipsRes.data ?? [];
+  // Upcoming event duties (the duty sheet is visible to the whole edition).
+  const dutiesRes = memberships.length
+    ? await supabase
+        .from("event_assignments")
+        .select("id, event_id, responsibility, reporting_at, starts_at, ends_at, location, status, event:events(name)")
+        .in("membership_id", memberships.map((m) => m.id))
+        .neq("status", "cancelled")
+        .gt("ends_at", new Date().toISOString())
+        .order("starts_at")
+        .limit(10)
+    : { data: [], error: null };
+  if (dutiesRes.error) throw dutiesRes.error;
   const isSelf = p.id === session.profile.id;
   const committeeById = new Map(committees.map((c) => [c.id, c]));
   const teamById = new Map(teams.map((t) => [t.id, t]));
@@ -212,6 +226,30 @@ export default async function ProfilePage({ params }: PageProps<"/people/[id]">)
               })}
             </CardContent>
           </Card>
+
+          {dutiesRes.data.length > 0 && (
+            <Card size="sm">
+              <CardHeader>
+                <CardTitle>Upcoming event duties</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="divide-y text-sm">
+                  {dutiesRes.data.map((d) => (
+                    <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <div className="min-w-0">
+                        <p className="font-medium">{d.responsibility}</p>
+                        <Link href={`/events/${d.event_id}`} className="text-xs text-muted-foreground hover:underline">
+                          {(d.event as unknown as { name: string } | null)?.name} · {formatDay(d.reporting_at ?? d.starts_at)}, {formatTime(d.reporting_at ?? d.starts_at)}
+                          {d.location && ` · ${d.location}`}
+                        </Link>
+                      </div>
+                      <DutyStatusBadge status={d.status} />
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
 
           <Card size="sm">
             <CardHeader>

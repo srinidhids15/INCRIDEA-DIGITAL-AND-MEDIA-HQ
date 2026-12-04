@@ -6,7 +6,8 @@ export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; 
 export function fail(error: Pick<PostgrestError, "code" | "message"> | null | undefined, fallback = "Something went wrong."): ActionResult<never> {
   switch (error?.code) {
     case "42501":
-      return { ok: false, error: "You don't have permission to do that." };
+      // Our workflow functions raise 42501 with a sentence meant for people; Postgres's own messages aren't.
+      return { ok: false, error: /row-level security|permission denied/i.test(error.message) ? "You don't have permission to do that." : error.message };
     case "23505":
       return { ok: false, error: "That already exists." };
     case "23503":

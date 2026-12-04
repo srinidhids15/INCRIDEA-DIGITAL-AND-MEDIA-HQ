@@ -214,3 +214,347 @@ from (values
   ('changed.mind@example.com','Revoked Person', 'media',   'member', null,               'ishaan.prabhu@example.com',  interval '3 days',  true)
 ) v(email, full_name, committee, role, team, inviter, sent_ago, revoked)
 join public.committees c on c.slug = v.committee;
+
+-- ───────── tasks (Phase 2): fictional work in every state ─────────
+-- p_path walks the task through the workflow so status history looks real; due is relative to now.
+create function pg_temp.task(
+  p_committee text, p_team text, p_category text, p_title text, p_creator text, p_assignees text[],
+  p_priority public.task_priority, p_due interval, p_path text[], p_skills text[] default '{}',
+  p_description text default null, p_deliverables text default null
+) returns uuid language plpgsql as $$
+declare v_id uuid; v_cm uuid; v_ed uuid := public.active_edition_id(); v_step text; v_version int := 0;
+begin
+  select id into v_cm from public.committees where slug = p_committee;
+  insert into public.tasks (edition_id, committee_id, team_id, category_id, title, description, deliverables, priority,
+                            start_on, due_at, created_by)
+  values (v_ed, v_cm, (select id from public.teams where name = p_team and committee_id = v_cm),
+          (select id from public.task_categories where name = p_category and committee_id = v_cm),
+          p_title, p_description, p_deliverables, p_priority,
+          ((now() + p_due - interval '3 days') at time zone 'Asia/Kolkata')::date, now() + p_due, pg_temp.pid(p_creator))
+  returning id into v_id;
+  insert into public.task_skills (task_id, skill_id) select v_id, s.id from public.skills s where s.name = any (p_skills);
+  insert into public.task_assignments (task_id, membership_id, edition_id, committee_id, assigned_by)
+  select v_id, m.id, v_ed, v_cm, pg_temp.pid(p_creator)
+  from unnest(p_assignees) with ordinality a(email, n)
+  join public.memberships m on m.profile_id = pg_temp.pid(a.email) and m.edition_id = v_ed and m.committee_id = v_cm
+  order by a.n;
+  foreach v_step in array p_path loop
+    if v_step = 'submitted' then
+      v_version := v_version + 1;
+      insert into public.task_submissions (task_id, version, note, links, submitted_by)
+      values (v_id, v_version, 'Version ' || v_version || ' ready.', array['https://drive.example.com/' || v_id || '/v' || v_version],
+              pg_temp.pid(p_assignees[1]));
+    elsif v_step in ('approved', 'revision_required') then
+      insert into public.task_reviews (submission_id, task_id, reviewer_id, decision, feedback)
+      select id, v_id, pg_temp.pid(p_creator), v_step,
+             case when v_step = 'revision_required' then 'Tighten the first 3 seconds and fix the logo safe area.' end
+      from public.task_submissions where task_id = v_id and version = v_version;
+    end if;
+    update public.tasks set status = v_step::public.task_status,
+      blocked_reason = case when v_step = 'blocked' then 'Waiting for raw footage from the venue team.' end
+    where id = v_id;
+  end loop;
+  if 'accepted' = any (p_path) then update public.task_assignments set accepted_at = now() where task_id = v_id; end if;
+  return v_id;
+end $$;
+
+-- SMC
+select pg_temp.task('smc', 'Reel Editing Team', 'Reel editing', 'Edit Robo Wars teaser reel', 'ananya.rao@example.com',
+  array['meera.pai@example.com', 'nikhil.bhat@example.com'], 'high', interval '6 hours',
+  array['accepted', 'in_progress'], array['Reel editing', 'CapCut', 'Adobe Premiere Pro'],
+  '30-second vertical teaser from last year''s Robo Wars footage.', '1080×1920 MP4, under 30 s, with captions burned in.');
+select pg_temp.task('smc', 'Content Team', 'Caption writing', 'Captions for Day 1 schedule posts', 'karthik.shetty@example.com',
+  array['sneha.kulkarni@example.com'], 'normal', interval '1 day 4 hours',
+  array['accepted', 'in_progress', 'submitted'], array['Caption writing', 'Copywriting']);
+select pg_temp.task('smc', 'Content Team', 'Script writing', 'Script for "Meet the organisers" reel', 'karthik.shetty@example.com',
+  array['arjun.nayak@example.com'], 'normal', interval '3 days',
+  array['accepted', 'in_progress', 'submitted', 'revision_required'], array['Script writing']);
+select pg_temp.task('smc', null, 'Trend research', 'Trend research: audio for countdown reels', 'ananya.rao@example.com',
+  array['diya.hegde@example.com'], 'low', interval '-1 day',
+  array['accepted', 'in_progress'], array['Trend research']);
+select pg_temp.task('smc', 'Social Media Operations Team', 'Instagram stories', 'Story templates for event days', 'ananya.rao@example.com',
+  array['diya.hegde@example.com'], 'normal', interval '-2 days',
+  array['accepted', 'in_progress', 'submitted', 'approved', 'completed'], array['Instagram story management']);
+select pg_temp.task('smc', null, 'Content planning', 'Plan the two-week countdown calendar', 'ananya.rao@example.com',
+  array[]::text[], 'high', interval '5 days', array[]::text[], array['Content planning']);
+select pg_temp.task('smc', 'Reel Editing Team', 'Reel creation', 'Pro-show hype reel', 'meera.pai@example.com',
+  array['arjun.nayak@example.com'], 'urgent', interval '2 days', array[]::text[], array['Reel concepts']);
+
+-- Media
+select pg_temp.task('media', 'Video Editing Team', 'Video editing', 'Promo edit: Incridea 2027 announcement', 'rohan.kamath@example.com',
+  array['aditya.rao@example.com', 'neha.salian@example.com'], 'urgent', interval '1 day',
+  array['accepted', 'in_progress', 'blocked'], array['Video editing', 'Adobe Premiere Pro', 'Colour grading'],
+  'Cut a 60 s announcement promo from the archive.', 'Master ProRes + 1080p H.264, link via Drive.');
+select pg_temp.task('media', 'Photography Team', 'Photo editing', 'Edit inauguration photo set', 'ishaan.prabhu@example.com',
+  array['pooja.mallya@example.com', 'kavya.acharya@example.com'], 'high', interval '-6 hours',
+  array['accepted', 'in_progress', 'submitted', 'under_review'], array['Photo editing', 'Adobe Lightroom']);
+select pg_temp.task('media', 'Videography Team', 'Interview recording', 'Record judge interviews (Day 1)', 'ishaan.prabhu@example.com',
+  array['varun.shetty@example.com'], 'normal', interval '4 days', array[]::text[], array['Interview recording', 'Gimbal operation']);
+select pg_temp.task('media', null, 'Footage organisation', 'Organise last year''s archive on Drive', 'rohan.kamath@example.com',
+  array['lakshmi.bhandary@example.com'], 'low', interval '-5 days',
+  array['accepted', 'in_progress', 'submitted', 'approved', 'completed']);
+update public.tasks set completed_at = due_at + interval '1 day' where title = 'Organise last year''s archive on Drive';  -- finished late
+
+-- Digital
+select pg_temp.task('digital', 'Graphic Design Team', 'Poster design', 'Main event poster (A3 print)', 'aishwarya.nair@example.com',
+  array['rahul.suvarna@example.com', 'harini.kotian@example.com'], 'urgent', interval '2 days',
+  array['accepted', 'in_progress'], array['Poster design', 'Adobe Photoshop', 'Typography'],
+  'Hero poster for the fest. Use the event identity kit.', 'Print-ready PDF (CMYK, 3 mm bleed) + Instagram 4:5 crop.');
+select pg_temp.task('digital', 'Graphic Design Team', 'Social media creatives', 'Sponsor thank-you creatives', 'rahul.suvarna@example.com',
+  array['manish.poojary@example.com'], 'normal', interval '0 hours',
+  array['accepted'], array['Social media design', 'Canva']);
+select pg_temp.task('digital', null, 'Presentation design', 'Pitch deck for sponsors', 'aishwarya.nair@example.com',
+  array['yash.amin@example.com'], 'normal', interval '6 days', array[]::text[], array['Presentation design']);
+select pg_temp.task('digital', null, 'Event branding', 'Wayfinding signage set', 'aishwarya.nair@example.com',
+  array['harini.kotian@example.com'], 'high', interval '-3 days',
+  array['accepted', 'in_progress', 'submitted', 'approved'], array['Branding', 'Adobe Illustrator']);
+-- Cross-committee member Diya works on a Digital task too.
+select pg_temp.task('digital', null, 'Social media creatives', 'Countdown story stickers', 'rahul.suvarna@example.com',
+  array['diya.hegde@example.com'], 'low', interval '3 days', array['accepted'], array['Social media design']);
+
+-- A dependency: the SMC post can't go out before Digital's poster… same committee only in this seed.
+insert into public.task_dependencies (task_id, depends_on_id, created_by)
+select a.id, b.id, pg_temp.pid('aishwarya.nair@example.com') from public.tasks a, public.tasks b
+where a.title = 'Sponsor thank-you creatives' and b.title = 'Pitch deck for sponsors';
+
+insert into public.task_comments (task_id, author_id, body)
+select id, pg_temp.pid('ananya.rao@example.com'), 'Keep the hook under 2 seconds. Reference reel is in the links.' from public.tasks where title = 'Edit Robo Wars teaser reel';
+insert into public.task_attachments (task_id, kind, url, title, added_by)
+select id, 'link', 'https://youtube.example.com/watch?v=reference', 'Reference reel', pg_temp.pid('ananya.rao@example.com') from public.tasks where title = 'Edit Robo Wars teaser reel';
+
+-- ───────── events & coverage (Phase 3): fictional fest schedule relative to today ─────────
+-- Act as the relevant head while seeding so assigned_by / activity look real and they aren't notified of their own work.
+create function pg_temp.as_user(p_email text) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', pg_temp.pid(p_email), 'role', 'authenticated')::text, false)
+$$;
+-- India-time wall clock N days from today.
+create function pg_temp.at(p_day int, p_time text) returns timestamptz language sql as $$
+  select ((((now() at time zone 'Asia/Kolkata')::date + p_day)::text || ' ' || p_time)::timestamp at time zone 'Asia/Kolkata')
+$$;
+create function pg_temp.ev(p_code text) returns uuid language sql as $$ select id from public.events where code = p_code $$;
+create function pg_temp.cm(p_slug text) returns uuid language sql as $$ select id from public.committees where slug = p_slug $$;
+create function pg_temp.mem(p_email text, p_committee text) returns uuid language sql as $$
+  select id from public.memberships where profile_id = pg_temp.pid(p_email) and committee_id = pg_temp.cm(p_committee)
+    and edition_id = public.active_edition_id()
+$$;
+
+create function pg_temp.event(p_code text, p_name text, p_category text, p_venue text, p_committees text[],
+  p_creator text, p_description text, p_coordinator text default null) returns uuid language plpgsql as $$
+declare v_id uuid;
+begin
+  perform pg_temp.as_user(p_creator);
+  insert into public.events (edition_id, code, name, description, category_id, venue, coordinator_name, status, created_by,
+                             reference_links, requirements)
+  values (public.active_edition_id(), p_code, p_name, p_description,
+          (select id from public.event_categories where name = p_category), p_venue, p_coordinator, 'scheduled',
+          pg_temp.pid(p_creator), '[{"url":"https://drive.example.com/incridea/run-sheet","title":"Run sheet"}]',
+          'Coverage brief and run sheet are in the references.')
+  returning id into v_id;
+  insert into public.event_committees (event_id, committee_id, edition_id)
+  select v_id, pg_temp.cm(c), public.active_edition_id() from unnest(p_committees) c;
+  return v_id;
+end $$;
+create function pg_temp.session(p_code text, p_title text, p_day int, p_from text, p_to text, p_venue text default null)
+returns void language sql as $$
+  insert into public.event_sessions (event_id, title, starts_at, ends_at, venue)
+  values (pg_temp.ev(p_code), p_title, pg_temp.at(p_day, p_from), pg_temp.at(p_day, p_to), p_venue)
+$$;
+create function pg_temp.need(p_code text, p_committee text, p_role text, p_count int, p_mandatory boolean default true)
+returns void language sql as $$
+  insert into public.event_requirements (event_id, committee_id, edition_id, role_id, required_count, mandatory)
+  select pg_temp.ev(p_code), r.committee_id, public.active_edition_id(), r.id, p_count, p_mandatory
+  from public.coverage_roles r where r.committee_id = pg_temp.cm(p_committee) and r.name = p_role
+$$;
+create function pg_temp.duty(p_code text, p_committee text, p_email text, p_role text, p_day int, p_report text,
+  p_from text, p_to text, p_location text, p_status text default 'assigned', p_team text default null,
+  p_override text default null, p_instructions text default null) returns uuid language plpgsql as $$
+declare v_id uuid; v_role uuid := (select id from public.coverage_roles where committee_id = pg_temp.cm(p_committee) and name = p_role);
+begin
+  insert into public.event_assignments (event_id, committee_id, edition_id, membership_id, team_id, role_id, requirement_id,
+    responsibility, reporting_at, starts_at, ends_at, location, instructions, status, confirmed_at, override_reason, assigned_by)
+  values (pg_temp.ev(p_code), pg_temp.cm(p_committee), public.active_edition_id(), pg_temp.mem(p_email, p_committee),
+    (select id from public.teams where name = p_team and committee_id = pg_temp.cm(p_committee)), v_role,
+    (select id from public.event_requirements where event_id = pg_temp.ev(p_code) and role_id = v_role limit 1),
+    p_role, case when p_report is not null then pg_temp.at(p_day, p_report) end, pg_temp.at(p_day, p_from), pg_temp.at(p_day, p_to),
+    p_location, p_instructions, p_status, case when p_status = 'confirmed' then now() end, p_override, auth.uid())
+  returning id into v_id;
+  return v_id;
+end $$;
+create function pg_temp.deliverable(p_code text, p_committee text, p_type text, p_name text, p_email text,
+  p_due timestamptz, p_task text default null, p_format text default null, p_dimensions text default null)
+returns void language sql as $$
+  insert into public.event_deliverables (event_id, committee_id, edition_id, type_id, name, membership_id, task_id, due_at, format, dimensions)
+  select pg_temp.ev(p_code), pg_temp.cm(p_committee), public.active_edition_id(),
+    (select id from public.deliverable_types where committee_id = pg_temp.cm(p_committee) and name = p_type), p_name,
+    pg_temp.mem(p_email, p_committee), (select id from public.tasks where title = p_task), p_due, p_format, p_dimensions
+$$;
+create function pg_temp.content(p_code text, p_phase text, p_title text, p_email text, p_at timestamptz,
+  p_status text default 'planned', p_task text default null) returns void language sql as $$
+  insert into public.event_content_items (event_id, committee_id, edition_id, phase, title, membership_id, planned_at, status, task_id)
+  values (pg_temp.ev(p_code), pg_temp.cm('smc'), public.active_edition_id(), p_phase, p_title,
+          case when p_email is not null then pg_temp.mem(p_email, 'smc') end, p_at, p_status,
+          (select id from public.tasks where title = p_task))
+$$;
+create function pg_temp.gear_plan(p_code text, p_item text, p_category text, p_source text, p_owner_item text,
+  p_responsible text, p_day int, p_from text, p_to text, p_status text, p_provider text default null) returns void language sql as $$
+  insert into public.event_equipment (event_id, committee_id, edition_id, item, category, source, member_equipment_id, provider,
+    responsible_membership_id, reserved_from, return_by, status)
+  values (pg_temp.ev(p_code), pg_temp.cm('media'), public.active_edition_id(), p_item, p_category, p_source,
+    (select id from public.member_equipment where name = p_owner_item), p_provider, pg_temp.mem(p_responsible, 'media'),
+    pg_temp.at(p_day, p_from), pg_temp.at(p_day, p_to), p_status)
+$$;
+
+-- Inauguration: all three committees, mostly staffed, two gaps on purpose.
+select pg_temp.event('INAUG', 'Inauguration Ceremony', 'Inauguration', 'Main Stage', array['media', 'smc', 'digital'],
+  'admin@example.com', 'Opening ceremony with the chief guest, lamp lighting and the fest reveal.', 'Prof. R. Shenoy (Cultural Secretary)');
+select pg_temp.session('INAUG', null, 3, '09:30', '11:30');
+update public.event_committees set responsibilities = case committee_id
+  when pg_temp.cm('media') then 'Full photo and video coverage of the ceremony; highlight reel by evening.'
+  when pg_temp.cm('smc') then 'Live stories from the stage, a recap reel the same day.'
+  else 'Reveal poster on screen, live result/announcement creatives.' end
+where event_id = pg_temp.ev('INAUG');
+select pg_temp.need('INAUG', 'media', 'Main photographer', 1);
+select pg_temp.need('INAUG', 'media', 'Stage photographer', 1);
+select pg_temp.need('INAUG', 'media', 'Main videographer', 1);
+select pg_temp.need('INAUG', 'media', 'Gimbal operator', 1);
+select pg_temp.need('INAUG', 'smc', 'Live Instagram stories', 1);
+select pg_temp.need('INAUG', 'smc', 'Reel recording coordination', 1);
+select pg_temp.need('INAUG', 'digital', 'Event poster designer', 1);
+select pg_temp.need('INAUG', 'digital', 'Story designer', 1);
+select pg_temp.as_user('rohan.kamath@example.com');
+select pg_temp.duty('INAUG', 'media', 'kavya.acharya@example.com', 'Main photographer', 3, '09:00', '09:30', '11:30', 'Main Stage', 'confirmed', 'Photography Team',
+  null, 'Cover the lamp lighting from the front pit. Chief guest arrives 9:20.');
+select pg_temp.duty('INAUG', 'media', 'pooja.mallya@example.com', 'Stage photographer', 3, '09:00', '09:30', '11:30', 'Main Stage', 'assigned', 'Photography Team');
+select pg_temp.duty('INAUG', 'media', 'ishaan.prabhu@example.com', 'Main videographer', 3, '09:00', '09:30', '11:30', 'Main Stage', 'confirmed', 'Videography Team');
+select pg_temp.duty('INAUG', 'media', 'varun.shetty@example.com', 'Gimbal operator', 3, '09:00', '09:30', '11:30', 'Main Stage', 'assigned', 'Videography Team');
+select pg_temp.as_user('ananya.rao@example.com');
+select pg_temp.duty('INAUG', 'smc', 'diya.hegde@example.com', 'Live Instagram stories', 3, '09:15', '09:30', '11:30', 'Main Stage', 'confirmed',
+  'Social Media Operations Team', null, 'Post within 5 minutes of each moment. Tag the chief guest.');
+select pg_temp.as_user('aishwarya.nair@example.com');
+select pg_temp.duty('INAUG', 'digital', 'rahul.suvarna@example.com', 'Event poster designer', 3, null, '08:30', '11:30', 'Media Room', 'assigned', 'Graphic Design Team');
+
+-- Robo Wars: two-day event (prelims and finals).
+select pg_temp.event('ROBOWARS', 'Robo Wars', 'Technical', 'Arena (Ground floor, Mech block)', array['media', 'smc'],
+  'rohan.kamath@example.com', 'Combat robotics: prelims on day 1, finals on day 2.', 'Robotics Club');
+select pg_temp.session('ROBOWARS', 'Prelims', 3, '14:00', '18:00');
+select pg_temp.session('ROBOWARS', 'Finals', 4, '14:00', '19:00');
+select pg_temp.need('ROBOWARS', 'media', 'Sports/action photographer', 2);
+select pg_temp.need('ROBOWARS', 'media', 'Main videographer', 1);
+select pg_temp.need('ROBOWARS', 'smc', 'Reel editing', 1, false);
+select pg_temp.as_user('rohan.kamath@example.com');
+select pg_temp.duty('ROBOWARS', 'media', 'pooja.mallya@example.com', 'Sports/action photographer', 3, '13:30', '14:00', '18:00', 'Arena', 'confirmed', 'Photography Team');
+select pg_temp.duty('ROBOWARS', 'media', 'lakshmi.bhandary@example.com', 'Sports/action photographer', 4, '13:30', '14:00', '19:00', 'Arena', 'assigned', 'Photography Team');
+select pg_temp.duty('ROBOWARS', 'media', 'siddharth.kini@example.com', 'Main videographer', 3, '13:30', '14:00', '18:00', 'Arena', 'assigned', 'Videography Team');
+-- An authorised override: Varun's gimbal shift at the inauguration overlaps this one.
+select pg_temp.duty('ROBOWARS', 'media', 'varun.shetty@example.com', 'Behind-the-scenes videographer', 3, null, '11:00', '12:30', 'Arena', 'assigned', 'Videography Team',
+  'Hands the gimbal to Ishaan at 11:00 for the pit-crew BTS; approved by Rohan.');
+update public.tasks set event_id = pg_temp.ev('ROBOWARS') where title = 'Edit Robo Wars teaser reel';
+
+-- Pro Show: big night, deliberately under-staffed.
+select pg_temp.event('PRONITE', 'Pro Show Night', 'Performance', 'Main Stage', array['media', 'smc', 'digital'],
+  'ananya.rao@example.com', 'Headline concert. Pit access by wristband only.', 'Cultural Committee');
+select pg_temp.session('PRONITE', null, 4, '18:30', '22:30');
+select pg_temp.need('PRONITE', 'media', 'Stage photographer', 2);
+select pg_temp.need('PRONITE', 'media', 'Cinematographer', 1);
+select pg_temp.need('PRONITE', 'media', 'Audience photographer', 1);
+select pg_temp.need('PRONITE', 'smc', 'Live Instagram stories', 1);
+select pg_temp.need('PRONITE', 'smc', 'Reel editing', 1);
+select pg_temp.need('PRONITE', 'digital', 'Announcement creatives', 1);
+select pg_temp.as_user('rohan.kamath@example.com');
+select pg_temp.duty('PRONITE', 'media', 'rohan.kamath@example.com', 'Stage photographer', 4, '18:00', '18:30', '22:30', 'Main Stage', 'confirmed');
+select pg_temp.as_user('ananya.rao@example.com');
+select pg_temp.duty('PRONITE', 'smc', 'diya.hegde@example.com', 'Live Instagram stories', 4, '18:15', '18:30', '22:30', 'Main Stage', 'assigned', 'Social Media Operations Team');
+
+-- Battle of Bands: planning, requirements set, nobody assigned yet.
+select pg_temp.event('BOTB', 'Battle of Bands', 'Cultural', 'Open Air Theatre', array['media', 'smc'],
+  'ananya.rao@example.com', 'Inter-college band competition.', 'Music Club');
+select pg_temp.session('BOTB', null, 5, '16:00', '20:00');
+update public.events set status = 'planning' where code = 'BOTB';
+select pg_temp.need('BOTB', 'media', 'Stage photographer', 1);
+select pg_temp.need('BOTB', 'media', 'Main videographer', 1);
+select pg_temp.need('BOTB', 'smc', 'Reel recording coordination', 1);
+
+-- Draft workshop (Digital only).
+select pg_temp.event('SPRINT', 'Design Sprint Workshop', 'Workshop', 'Seminar Hall 2', array['digital'],
+  'aishwarya.nair@example.com', 'Half-day hands-on design sprint for participants.');
+select pg_temp.session('SPRINT', null, 5, '10:00', '13:00');
+update public.events set status = 'draft' where code = 'SPRINT';
+
+-- Happening right now (handy for the Ongoing view).
+select pg_temp.event('EXPO', 'Poster Exhibition', 'Cultural', 'Gallery Block', array['digital', 'media'],
+  'aishwarya.nair@example.com', 'Exhibition of student poster art.');
+insert into public.event_sessions (event_id, title, starts_at, ends_at)
+values (pg_temp.ev('EXPO'), null, date_trunc('hour', now()) - interval '2 hours', date_trunc('hour', now()) + interval '5 hours');
+update public.events set status = 'ongoing' where code = 'EXPO';
+select pg_temp.need('EXPO', 'media', 'Candid photographer', 1);
+select pg_temp.as_user('rohan.kamath@example.com');
+insert into public.event_assignments (event_id, committee_id, edition_id, membership_id, team_id, role_id, requirement_id, responsibility,
+  starts_at, ends_at, location, status, confirmed_at, assigned_by)
+select pg_temp.ev('EXPO'), pg_temp.cm('media'), public.active_edition_id(), pg_temp.mem('kavya.acharya@example.com', 'media'),
+  (select id from public.teams where name = 'Photography Team'), r.id,
+  (select id from public.event_requirements where event_id = pg_temp.ev('EXPO')), r.name,
+  date_trunc('hour', now()) - interval '1 hour', date_trunc('hour', now()) + interval '1 hour', 'Gallery Block', 'confirmed', now(), auth.uid()
+from public.coverage_roles r where r.name = 'Candid photographer';
+
+-- Cancelled: duties are stood down automatically and their members told.
+select pg_temp.event('HUNT', 'Treasure Hunt', 'Informal', 'Campus-wide', array['smc'],
+  'ananya.rao@example.com', 'Clue trail across campus.');
+select pg_temp.session('HUNT', null, 4, '10:00', '13:00');
+select pg_temp.as_user('ananya.rao@example.com');
+select pg_temp.duty('HUNT', 'smc', 'arjun.nayak@example.com', 'Behind-the-scenes updates', 4, null, '10:00', '13:00', 'Campus-wide');
+update public.events set status = 'cancelled', cancelled_reason = 'Clashes with the rain forecast; moved to next edition.' where code = 'HUNT';
+
+-- Already happened: everything delivered.
+select pg_temp.event('LAUNCH', 'Pre-fest Launch', 'Informal', 'Main Stage', array['smc', 'media'],
+  'ananya.rao@example.com', 'Theme reveal and countdown kick-off.');
+select pg_temp.session('LAUNCH', null, -6, '17:00', '19:00');
+select pg_temp.need('LAUNCH', 'media', 'Main photographer', 1);
+select pg_temp.as_user('rohan.kamath@example.com');
+select pg_temp.duty('LAUNCH', 'media', 'kavya.acharya@example.com', 'Main photographer', -6, '16:30', '17:00', '19:00', 'Main Stage', 'confirmed', 'Photography Team');
+update public.event_assignments set status = 'completed' where event_id = pg_temp.ev('LAUNCH');
+update public.events set status = 'completed' where code = 'LAUNCH';
+
+-- Event work lives in tasks: a few tasks tied to the inauguration.
+select pg_temp.as_user('rohan.kamath@example.com');
+select pg_temp.task('media', 'Video Editing Team', 'Highlight reel', 'Inauguration highlight reel', 'rohan.kamath@example.com',
+  array['aditya.rao@example.com'], 'high', interval '3 days 12 hours', array['accepted'], array['Video editing']);
+select pg_temp.as_user('aishwarya.nair@example.com');
+select pg_temp.task('digital', 'Graphic Design Team', 'Event posters', 'Inauguration reveal poster', 'aishwarya.nair@example.com',
+  array['rahul.suvarna@example.com'], 'high', interval '1 day', array['accepted', 'in_progress', 'submitted', 'approved', 'completed'],
+  array['Poster design']);
+select pg_temp.as_user('ananya.rao@example.com');
+select pg_temp.task('smc', 'Reel Editing Team', 'Reel editing', 'Inauguration recap reel', 'ananya.rao@example.com',
+  array['meera.pai@example.com'], 'normal', interval '3 days 14 hours', array[]::text[], array['Reel editing']);
+update public.tasks set event_id = pg_temp.ev('INAUG')
+where title in ('Inauguration highlight reel', 'Inauguration reveal poster', 'Inauguration recap reel');
+
+select pg_temp.deliverable('INAUG', 'media', 'Raw photographs', 'Raw photographs (all cards)', 'kavya.acharya@example.com', pg_temp.at(3, '14:00'));
+select pg_temp.deliverable('INAUG', 'media', 'Highlight reel', 'Inauguration highlight reel', 'aditya.rao@example.com', pg_temp.at(3, '21:00'),
+  'Inauguration highlight reel', 'MP4 1080p', '16:9, under 90 s');
+select pg_temp.deliverable('INAUG', 'smc', 'Event recap', 'Same-day recap reel', 'meera.pai@example.com', pg_temp.at(3, '23:00'),
+  'Inauguration recap reel', 'Reel', '1080×1920');
+select pg_temp.deliverable('INAUG', 'digital', 'Event poster', 'Reveal poster', 'rahul.suvarna@example.com', pg_temp.at(1, '18:00'),
+  'Inauguration reveal poster', 'PNG + PDF', '1920×1080 screen, A2 print');
+select pg_temp.deliverable('INAUG', 'digital', 'Schedule graphic', 'Day 1 schedule graphic', 'manish.poojary@example.com', pg_temp.at(2, '20:00'),
+  null, 'PNG', '1080×1350 (Instagram)');
+
+select pg_temp.content('INAUG', 'before', 'Countdown story: "Tomorrow, 9:30"', 'diya.hegde@example.com', pg_temp.at(2, '19:00'), 'ready');
+select pg_temp.content('INAUG', 'start', 'Opening coverage: guest arrival + lamp lighting', 'diya.hegde@example.com', pg_temp.at(3, '09:35'));
+select pg_temp.content('INAUG', 'during', 'Live updates every 15 minutes', 'diya.hegde@example.com', pg_temp.at(3, '10:00'));
+select pg_temp.content('INAUG', 'main', 'Reel recording: fest reveal moment', null, pg_temp.at(3, '11:00'));
+select pg_temp.content('INAUG', 'after', 'Highlight story set', 'sneha.kulkarni@example.com', pg_temp.at(3, '13:00'));
+select pg_temp.content('INAUG', 'final', 'Recap reel', 'meera.pai@example.com', pg_temp.at(3, '23:00'), 'planned', 'Inauguration recap reel');
+
+select pg_temp.as_user('rohan.kamath@example.com');
+select pg_temp.gear_plan('INAUG', 'Fujifilm X-T4', 'mirrorless', 'member', 'Fujifilm X-T4', 'kavya.acharya@example.com', 3, '08:30', '13:00', 'confirmed');
+select pg_temp.gear_plan('INAUG', 'DJI RS 3 gimbal', 'gimbal', 'member', 'DJI RS 3 gimbal', 'varun.shetty@example.com', 3, '08:30', '13:00', 'requested');
+select pg_temp.gear_plan('INAUG', 'Tripod (college AV room)', 'tripod', 'college', null, 'ishaan.prabhu@example.com', 3, '08:00', '13:00', 'confirmed', 'College AV room');
+select pg_temp.gear_plan('INAUG', 'Godox LED panel', 'lighting', 'member', 'Godox LED panel', 'ishaan.prabhu@example.com', 3, '08:30', '13:00', 'requested');
+
+-- A member asks for a change.
+select pg_temp.as_user('varun.shetty@example.com');
+insert into public.event_assignment_requests (assignment_id, kind, message, requested_by)
+select a.id, 'conflict', 'I have a lab viva until 10:00 on that day. Can someone cover the first half hour?', auth.uid()
+from public.event_assignments a where a.event_id = pg_temp.ev('INAUG') and a.responsibility = 'Gimbal operator';
+
+select set_config('request.jwt.claims', '', false);

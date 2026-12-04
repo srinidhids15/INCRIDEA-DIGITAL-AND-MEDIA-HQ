@@ -4,6 +4,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/s
 import { Separator } from "@/components/ui/separator";
 import { getSession } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { getUnreadCount } from "@/lib/tasks/queries";
 
 // Every screen depends on the signed-in user, so there is no static shell to prerender.
 export const instant = false;
@@ -15,12 +16,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   if (!profile.onboarded_at && memberships.length > 0) redirect("/onboarding");
 
   const supabase = await createClient();
-  const { data: committees } = edition
-    ? await supabase
-        .from("edition_committees")
-        .select("committee:committees(slug, short_name, color)")
-        .eq("edition_id", edition.id)
-    : { data: [] };
+  const [{ data: committees }, inboxCount] = await Promise.all([
+    edition
+      ? supabase.from("edition_committees").select("committee:committees(slug, short_name, color)").eq("edition_id", edition.id)
+      : Promise.resolve({ data: [] }),
+    getUnreadCount(profile.id),
+  ]);
 
   return (
     <SidebarProvider>
@@ -30,6 +31,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         isCoordinator={memberships.some((m) => m.role === "head" || m.role === "coordinator")}
         isHead={memberships.some((m) => m.role === "head")}
         isSuperAdmin={profile.is_super_admin}
+        inboxCount={inboxCount}
       />
       <SidebarInset>
         <header className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur">
@@ -37,7 +39,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           <Separator orientation="vertical" className="mx-1 h-4" />
           <span className="text-sm text-muted-foreground">{edition?.name ?? "No active edition"}</span>
         </header>
-        <div className="flex-1 p-4 md:p-6">{children}</div>
+        <div className="min-w-0 flex-1 p-4 md:p-6">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   );

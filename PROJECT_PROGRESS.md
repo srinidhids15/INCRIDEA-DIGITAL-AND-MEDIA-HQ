@@ -1,6 +1,6 @@
 # Project Progress
 
-Last updated: 2026-12-04 (Phase 1)
+Last updated: 2026-12-04 (Phase 3)
 
 ## Status
 
@@ -9,7 +9,9 @@ Last updated: 2026-12-04 (Phase 1)
 | Architecture & PRD ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) | ✅ Done |
 | Phase 0 — Foundations | ✅ Done and verified locally |
 | Phase 1 — People (directory, onboarding, skills, teams) | ✅ Done and verified locally |
-| Phase 2 — Task Management | ⏸ Not started (waiting for go-ahead) |
+| Phase 2 — Task Management & Work Allocation | ✅ Done and verified locally |
+| Phase 3 — Event Management & Coverage Planning | ✅ Done and verified locally |
+| Phase 4 | ⏸ Not started (waiting for go-ahead) |
 
 ## Phase 0 — what exists
 
@@ -108,6 +110,175 @@ What the browser tests covered:
 - Base UI `Button` rendering a `Link` needs `nativeButton={false}`.
 - Email links used PKCE and failed when opened on another device or browser. They now use `token_hash` templates and `/auth/confirm`.
 
+## Phase 2 — Task Management & Work Allocation (2026-12-04)
+
+### Features
+- **Create task** (`/tasks/new`): title, description, committee, optional team, category, deliverables, instructions, reference links, priority, start date, deadline (entered and shown in Asia/Kolkata, stored in UTC), required skills. Assign to one or more people (star marks the primary), or pick a team, review its members and confirm. A whole committee is never auto-assigned. Files are attached on the task page once it exists.
+- **Recommendations**: while assigning, active members are ranked by matching skills (level, verified, "available for work", preferred), then by lightest current workload. Suggestions only; nothing is assigned automatically. The form says plainly that weekly availability isn't tracked yet.
+- **Status lifecycle** (11 statuses: Backlog, Assigned, Accepted, In Progress, Blocked, Submitted for Review, Under Review, Revision Required, Approved, Completed, Cancelled). Allowed moves and who may make them live in one SQL table (`task_transition_allowed`), mirrored in `src/lib/tasks/workflow.ts`; a unit test fails if the two drift. Status columns can't be written directly: changes go through `set_task_status`, `submit_task_work` and `review_task_submission`. Nobody can review or approve their own work. Every change records who and when; blocking needs a reason. Cancel, reopen, reassign and unassign are written to the activity log. A passed deadline only marks the task overdue; it never completes it.
+- **Views** (`/tasks`, `/my-work`): All / Mine / To review scopes; table with search (title and assignee), filters (committee, team, status, priority, deadline bucket), sort and 25-per-page pagination; Kanban board with drag-and-drop that only offers legal moves for your role, plus a "Move to" menu (keyboard and touch friendly); month calendar. Team and committee pages link to their filtered task lists. All state is in the URL.
+- **Task page** (`/tasks/[id]`): details, assignees (add, remove, change primary; acceptance shown), the actions your role allows, deadline label, skills, dependencies ("blocked by", same edition, cycles refused), references and files, submissions with versions and their reviews, threaded comments (one reply level) with @mentions, and a merged activity/status timeline. Edit at `/tasks/[id]/edit`; heads can delete.
+- **Review workflow**: assignee submits a version (links, files, note) → reviewer starts review → approve or request revision (feedback required) → assignee resubmits v2… → manager marks completed.
+- **Files and links**: private `task-files` bucket, 10 MB per file, images (JPG/PNG/WebP/GIF) and PDF only, served through short-lived signed URLs. Video and large footage go in as links (Drive, YouTube, Figma…), never uploaded.
+- **Workload** (`/tasks/workload`, coordinators+ and team leaders): open and overdue tasks per member with Available / Normal / High / Overloaded bands, plus per-team totals and per-head averages. Bands are set per committee in Task settings (defaults 2 / 4 / 6). Counts come from the `member_workload()` RPC, so workload is visible without exposing other committees' tasks.
+- **Task settings** (`/admin/task-settings`, heads): per-committee categories (add, rename, reorder, deactivate) and workload bands. Categories are data, not hardcoded; defaults seeded for SMC, Media and Digital.
+- **Inbox** (`/inbox`) with an unread badge in the sidebar: assigned, reassigned, unassigned, mentioned, commented, submitted, revision requested, approved, completed, cancelled, blocked, deadline changed, due soon (24 h) and overdue. Reminders come from a `pg_cron` job every 15 minutes, de-duplicated so each fires once. No realtime chat.
+- **Dashboards**: everyone sees their open, due-today, overdue, revision and completed counts plus upcoming deadlines and things waiting for their review. Team leaders get a section per team (open, overdue, pending review, member workloads, deadlines). Heads and coordinators get committee task stats, tasks by status, overdue and upcoming lists, and high workloads. Super Admin sees edition-wide stats, per-committee progress and workload distribution.
+
+### Database (forward-only; earlier migrations untouched)
+- `20261206000000_tasks.sql`:
+  - Enums `task_status`, `task_priority`.
+  - Tables: `task_categories`, `tasks`, `task_assignments` (one primary per task), `task_skills`, `task_dependencies`, `task_comments`, `task_submissions`, `task_reviews`, `task_attachments`, `task_status_history`, `task_activity`, `notifications`, `task_settings`. Edition-aware, with composite FKs so a task's team, category and assignees must belong to its own committee and edition. Indexes on every FK and on the list/filter paths.
+  - Access helpers: `can_view_tasks`/`can_view_task` (any member of the committee, or Super Admin), `can_manage_tasks`/`can_manage_task` (coordinator+ of the committee, or leader of the task's team), `can_review_task` (manager who isn't an assignee), `can_participate_task` (manager or assignee), `can_assign` (active member of the same committee and edition; team leaders only within their team).
+  - Workflow functions `create_task`, `set_task_primary`, `set_task_status`, `submit_task_work`, `review_task_submission`, `send_task_deadline_reminders`, `member_workload`. Triggers write status history, activity and notifications.
+  - Column grants stop clients from writing status, timestamps or audit fields directly.
+- `20261206000100_task_categories.sql`: default categories for SMC, Media and Digital.
+- `supabase/seed.sql`: 16 fictional tasks across every status, with assignments, a dependency, a comment and a link. Dev only.
+
+### RLS policies
+| Table | Read | Write |
+|---|---|---|
+| `tasks` | committee members, Super Admin | insert/update: task managers (team leaders only for their team); delete: head+ |
+| `task_assignments` | committee members | insert: `can_assign`; update/delete: task managers |
+| `task_skills`, `task_dependencies` | task viewers | task managers (dependency target must be visible) |
+| `task_comments` | task viewers | insert: managers and assignees; edit: author; delete: author or manager |
+| `task_attachments` + `task-files` storage | task viewers | add: managers and assignees; delete: uploader (unsubmitted files) or manager |
+| `task_submissions`, `task_reviews`, `task_status_history`, `task_activity` | task viewers | none directly; only via the security-definer workflow functions |
+| `task_categories`, `task_settings` | all signed-in | head+ of that committee |
+| `notifications` | own only | mark read / delete own; created only by triggers |
+
+### Verification — 2026-12-04 (local only)
+| Check | Result |
+|---|---|
+| `npx supabase db reset` (local) | ✅ 5 migrations + seed |
+| RLS tests (`npm run test:rls`) | ✅ 236/236 (core 34, people 101, tasks 101). Task tests cover anonymous, uninvited, other-committee member, member, assignee, team leader, coordinator, head and Super Admin; illegal transitions; self-approval; cross-committee assignment; dependency cycles; direct status writes; storage paths |
+| Unit tests (`npm test`) | ✅ 24/24 (workflow table matches SQL, IST dates and deadline buckets, recommendations, list filters, plus Phase 1) |
+| `supabase db lint` / `db advisors` | ✅ no errors / no issues |
+| `tsc`, ESLint, `next build` | ✅ clean |
+| Browser tests | ✅ By hand as head, team leader and member; desktop and mobile (375 px) |
+
+What the browser tests covered:
+- Head creates a task with skill recommendations, two assignees and a primary.
+- Comment with a mention, then the notification arrives.
+- Board drag-and-drop with an illegal move refused by the server.
+- Member: accept → start → upload a file (signed URL) → submit v1.
+- Head requests a revision (the assignees are notified), member submits v2, head approves and marks it completed.
+- Workload, calendar, inbox, task settings and edit pages.
+- Team leader: dashboard team section; the new-task form is limited to their team; task settings refused.
+- Mobile: table and board scroll inside themselves with no page overflow; the task page stacks.
+
+### Bugs found and fixed during Phase 2
+- The task timeline built every message for every row, so a missing priority crashed the page. Messages are now built lazily.
+- The Kanban board stretched the whole page. Fixed with `min-w-0` on the app content area.
+- Custom permission messages from SQL (42501) were being replaced with a generic error. They now pass through unless they look like raw RLS text.
+- The select placeholders, the assignee row overflow and the workload team-name clipping were fixed.
+
+### Phase 2 files
+- Migrations and tests: `supabase/migrations/20261206000000_tasks.sql`, `20261206000100_task_categories.sql`, `supabase/tests/rls_tasks.sql`, `supabase/seed.sql` (appended).
+- Library: `src/lib/tasks/` (`workflow`, `dates`, `workload`, `recommend`, `list`, `queries`, `actions`, plus tests).
+- UI: `src/components/tasks/task-badges.tsx` and `src/app/(app)/`:
+  - `tasks/` (list, board, calendar, filters, form, `new`, `[id]`, `[id]/edit`, `workload`);
+  - `my-work/`, `inbox/`, `admin/task-settings/`.
+- Changed:
+  - `nav.ts` and the sidebar (inbox badge);
+  - the app layout;
+  - the home dashboard;
+  - the team and committee pages (task links);
+  - `src/lib/people/result.ts`.
+
+## Phase 3 — Event Management & Coverage Planning (2026-12-04)
+
+### Features
+- **Events** (`/events`, `/events/new`, `/events/[id]/edit`):
+  - Fields: name, unique code per edition, category, description, poster (`event-covers` bucket), venue and venue details, coordinator (named person or HQ member), requirements, instructions, reference links.
+  - Each event has one or more dated sessions (multi-day events, each session ≤ 24 h, optional own venue); the event's start and end follow its sessions automatically.
+  - Statuses: Draft, Planning, Scheduled, Ongoing, Completed, Cancelled. Cancelling needs a reason, stands every duty down and notifies the people on duty. Only drafts can be deleted.
+  - List tabs: All, Upcoming, Ongoing, Completed, My events. Search, filters (committee, category, status, venue) and sort, all kept in the URL; cards on phones, a table on wider screens.
+  - Categories are data (Event settings), not hardcoded.
+- **Event workspace** (`/events/[id]`):
+  - Overview: 8 stats, coverage status, committee cards, sessions and the event's tasks.
+  - One tab per participating committee: responsibilities, coverage requirements, coverage sheet by area, then the committee's own planner — SMC content schedule, Digital creatives (type, format, dimensions, brief), Media equipment plan with warnings. Every committee has deliverables.
+  - Duty schedule tab: open change requests (approve or decline with a note) and duties grouped by day.
+  - Activity tab: the audit trail in plain language.
+- **Coverage requirements and duties**:
+  - Requirements: role (from the committee's configurable coverage roles), optional session, count and mandatory flag. Required / filled / confirmed / unfilled shown per role, per committee and per event; mandatory gaps are flagged.
+  - Duties: member, responsibility, optional role and team, report time, shift, location, instructions and equipment notes. A duty that matches a requirement's role and session fills it automatically.
+  - The assign dialog suggests members by the role's skill and current task load, shows each person's busy windows, and runs a conflict check before saving. Nobody is ever assigned automatically.
+  - Conflicts checked across all of a person's committees: overlapping duties, being at two venues at once, and task deadlines falling inside the shift. Hard clashes are refused by the database unless a coordinator or head gives an override reason, which is stored on the duty and in the activity log. Team leaders can assign within their team but cannot override.
+  - Heads and coordinators can edit, reschedule, reassign, cancel (with reason), restore and complete duties. Each change notifies the member(s) affected and is logged. Duties are never deleted.
+- **Members** (`/my-events`): upcoming duties with event, responsibility, report time, shift, venue, team leader, instructions and equipment. They can confirm, or request a change (schedule conflict, change needed, can't attend) with a message; they cannot edit the schedule. Request status and the decision note are shown, plus event tasks assigned to them and past or cancelled duties. Upcoming duties also appear on profile pages and the dashboard.
+- **Duty schedule** (`/duties`): day (default), week, by-member and by-event views; filters for committee, member, event and cancelled duties; previous/next/today. Overlapping duties are marked. Phone-first cards.
+- **Event calendar** (`/events/calendar`): month, week, day and list views of sessions and deliverable deadlines; day and list show coverage. Filters: committee, category, venue, status, member. All in India time; days are computed on IST calendar dates so nothing shifts.
+- **Coverage planner** (`/coverage`, coordinators+): every upcoming or ongoing event × committee with required, filled, confirmed, unfilled and pending deliverables; "only with gaps" filter; each row opens that committee's tab.
+- **Task integration**: deliverables and content items link to a task. "Create task" calls the existing `create_task` workflow (assignee, deadline, title prefixed with the event), and the item's approval state is read from the task (submissions, revisions, approval). Existing tasks can be linked instead. No second task lifecycle exists. Tasks carry an optional `event_id`; the task page links back to the event. Tasks without an event work as before.
+- **Equipment**: lines can point at a member's listed gear, college, rental or other. A member's listing is never treated as available: lines start as "Requested" and warn until confirmed, when the owner lists the item as limited or unavailable, when the item was removed, or when the same item is reserved for an overlapping window elsewhere.
+- **Notifications** (existing inbox, de-duplicated): new duty, duty changed/rescheduled, reassigned (old and new member), cancelled, restored, event time or venue changed, change requested (to the committee's coordinators+ and team leader), request approved or declined, duty within 24 h, deliverable due (items without a task; task deadlines already remind), and a once-a-day mandatory coverage gap alert for events within 3 days. Reminders run from the `event-reminders` `pg_cron` job every 15 minutes.
+- **Event settings** (`/admin/event-settings`, heads): event categories (shared), and each headed committee's coverage roles (area and the skill used to suggest people) and deliverable types. Add, rename, reorder, deactivate.
+- **Navigation**: new Events group — Events, Event Calendar, Coverage Planner (coordinator+), Duty Schedule, My Event Assignments, Event Settings (head). The "Events & Coverage" placeholder is gone.
+- **Dashboard**: my upcoming duties for members; for coordinators, heads and Super Admin, upcoming/ongoing events, events with mandatory gaps, open change requests and a coverage-gap list.
+
+### Database (forward-only; earlier migrations untouched)
+- `20261207000000_events.sql`:
+  - Enum `event_status`. Config tables `event_categories`, `coverage_roles`, `deliverable_types`.
+  - Tables: `events`, `event_sessions`, `event_committees`, `event_requirements`, `event_assignments` (duties), `event_assignment_requests`, `event_content_items`, `event_deliverables`, `event_equipment`, `event_activity`.
+  - Coverage rows hang off `event_committees` through composite FKs (event, committee, edition), so a committee can only plan an event it takes part in, within the same edition. Unique code per edition; one open change request per duty; one requirement per (event, role, session). Check constraints on spans and lengths; indexes on every FK and lookup path.
+  - `tasks.event_id` (FK on event + edition, `on delete set null`) with a trigger requiring the task's committee to participate; `notifications.event_id`.
+  - Access helpers: `can_create_events`, `can_manage_event`, `can_manage_coverage`, `can_assign_duty`, `can_manage_duty`, `is_duty_assignee`.
+  - `duty_conflicts()` RPC; the `event_assignments_check` trigger refuses clashes unless overridden by a coordinator+ with a reason, blocks duties for inactive members and closed events, and links requirements.
+  - Functions `create_event`, `confirm_duty`, `resolve_duty_request`, `send_event_reminders`; triggers for session spans, cancellation, time/venue change notices, duty notifications and the activity log.
+  - Storage bucket `event-covers` (public-read, images ≤ 5 MB, written by event managers).
+- `20261207000100_event_config.sql`: 9 event categories, 44 coverage roles mapped to skills (Media photography/videography/post-production, SMC social media, Digital creatives) and 20 deliverable types.
+- `20261208000000_event_cancel_reason.sql`: stood-down duties carry the event's cancellation reason, so members see why.
+- `supabase/seed.sql` (appended): 8 fictional events covering every status (one ongoing, one cancelled, one completed, a draft), a multi-day event, intentional coverage gaps, an authorised override, an open change request, deliverables, content items, equipment and event-linked tasks.
+
+### RLS policies
+| Table | Read | Write |
+|---|---|---|
+| `events`, `event_sessions` | edition members | create: coordinator+ anywhere; edit: Super Admin, the creator, or coordinator+ of a participating committee; delete: Super Admin, or a draft by a manager |
+| `event_committees` | edition members | join: event manager or the committee's own coordinator+; edit/withdraw: that committee only |
+| `event_requirements`, `event_content_items`, `event_deliverables`, `event_equipment` | edition members | coordinator+ of that committee only |
+| `event_assignments` | edition members (the duty sheet) | coordinator+ of the committee, or the team's leader for their teammates; no deletes; members can't write (confirm goes through `confirm_duty`) |
+| `event_assignment_requests` | the requester, and whoever manages the duty | insert: the duty's own member only; resolved through `resolve_duty_request` (coordinator+) |
+| `event_activity` | edition members | triggers only |
+| config tables | all signed-in | heads (categories: any head or Super Admin) |
+| `event-covers` storage | public | event managers, under the event's folder |
+
+Seeing another committee's plan never grants the right to change it: every write checks the committee of the row itself.
+
+### Verification — 2026-12-04 (local only)
+| Check | Result |
+|---|---|
+| `npx supabase db reset` (local) | ✅ 8 migrations + seed |
+| RLS tests (`npm run test:rls`) | ✅ 320/320 (core 34, events 84, people 101, tasks 101). Event tests cover anonymous, uninvited, member, assignee, team leader, coordinator and heads of other committees; duty clashes, overrides and who may give them; change requests; task linking across committees; cancellation; reminders and their de-duplication; and isolation from another edition |
+| Unit tests (`npm test`) | ✅ 32/32 (adds coverage counts, clash detection, equipment warnings, event timing, IST day arithmetic) |
+| `supabase db lint` / `db advisors` | ✅ no errors / no issues |
+| `tsc`, ESLint, `next build` | ✅ clean |
+| Browser tests | ✅ by hand as Media head, team leader, member and Super Admin; desktop and mobile (375 px) |
+
+What the browser tests covered:
+- Head created a two-session event, edited it, added a mandatory requirement and assigned a duty from it (requirement filled).
+- A second, overlapping duty showed the conflict warning; saving stayed disabled until an override reason was given, and the reason was recorded on both duties and in the activity log.
+- The member received both notifications, confirmed one duty and requested a change on the other. The head and coordinator were notified; the head approved with a note and reassigned the duty to another member (both notified, clash gone).
+- Deliverable → Create task opened a real task with the right assignee, deadline and event link.
+- Equipment from a member who lists it as unavailable showed both warnings.
+- Cancelling the event required a reason, stood down both duties and notified both members; the linked task stayed open.
+- Duty schedule (all views), calendar (month, list), coverage planner, event settings, dashboards, plus role checks: team leader redirected from the planner and refused settings; member sees no planner or settings links.
+- Phase 0–2 pages (home, my work, inbox, tasks, new task, people, teams, profile settings, committee and invite pages) load without errors.
+
+### Bugs found and fixed during Phase 3
+- The session row in the event form overflowed its column, hiding the session name and venue inputs (typing went into the venue). It now stacks in two rows.
+- Duty cards squeezed the member's name next to the status badge; the name has its own line.
+- The duty cancellation notice said only "Event cancelled"; it now includes the reason (new migration).
+- Change-request status flips were logged twice and restoring a duty was mislabelled; requirement auto-linking was added so duties fill requirements by role.
+- Super Admin's dashboard showed an empty "My upcoming duties" card; hidden for people without a committee.
+
+### Phase 3 files
+- Migrations and tests: `supabase/migrations/20261207000000_events.sql`, `20261207000100_event_config.sql`, `20261208000000_event_cancel_reason.sql`, `supabase/tests/rls_events.sql`, `supabase/seed.sql` (appended).
+- Library: `src/lib/events/` (`constants`, `schedule` + test, `queries`, `actions`).
+- Components: `src/components/events/` (`event-badges`, `url-filters`, `duty-card`).
+- Pages in `src/app/(app)/`: `events/` (list, `new`, `[id]` with `event-ui` and `planner-ui`, `[id]/edit`, `calendar`, `event-form`), `duties/`, `my-events/`, `coverage/`, `admin/event-settings/`.
+- Changed: `nav.ts`; the home dashboard; the profile page (upcoming duties); the task page (event link); `src/lib/tasks/queries.ts` (`event_id`); generated database types.
+
 ## Auth architecture (layers)
 
 1. **Proxy** (`src/proxy.ts`): refreshes the session cookie and redirects signed-out visitors. Convenience only, not the security boundary.
@@ -127,7 +298,17 @@ Only `NEXT_PUBLIC_SUPABASE_URL` and the publishable key reach the browser. No se
 - **Storage buckets are public-read**: avatar and portfolio image URLs are unguessable but not secret. Uploads are limited to the owner's folder, to JPG/PNG/WebP, and to 2 MB (avatars) or 5 MB (portfolio images).
 - **Directory scale**: the directory loads the whole edition and filters in memory (marked `shortcut:` in `src/lib/people/queries.ts`). That's fine for hundreds of members; move it to SQL if it grows to thousands.
 - **Availability** shows only work preferences and per-skill "available for work". Weekly availability belongs to the Availability module (Phase 4).
-- **Task recommendations** are not built. The data is ready for them: per-skill proficiency, availability, preference and verification, skill↔committee links, and the scoring in `filterDirectory`.
+- **Task recommendations** use skills and current workload only; weekly availability doesn't exist until the Availability module.
+- **Task lists** load the whole edition's tasks and filter in memory (marked `shortcut:` in `src/lib/tasks/queries.ts`). Fine for a fest's few hundred tasks; move to SQL paging if it grows.
+- **Reminders** run in-app only (every 15 min via `pg_cron`); no email or push yet. Notifications have no realtime push; the badge refreshes on navigation.
+- **Event availability**: duty conflict checks use duties, venues and task deadlines only. Weekly availability doesn't exist yet (Availability module), so it isn't checked.
+- **Event planners are keyed by committee slug** (`smc` content schedule, `digital` creative columns, `media` equipment) in `src/lib/events/constants.ts`. A new committee gets requirements, duties and deliverables but no specialised planner until it's added there.
+- **Drafts are visible to the whole edition** (like every event); only managers can change them.
+- **Event lists, duties and the calendar** load the whole edition and filter in memory (marked `shortcut:` in `src/lib/events/queries.ts`). Fine for a fest's few hundred events and duties.
+- **Equipment** is planning only: there's no check-out/return flow or college inventory module.
+- **Event posters** are public-read like other images; anyone with the URL can view them.
+- **Recurring tasks, subtasks, time tracking and task templates** were not in scope.
+- Calendar shows deadlines only (no start-to-deadline spans).
 - Taxonomy deletes are Super Admin-only at the DB level and have no UI; deactivate instead.
 - A deactivated membership keeps its team rows (hidden from rosters and counts), so reactivating restores them.
 - No remote/production Supabase project exists yet.

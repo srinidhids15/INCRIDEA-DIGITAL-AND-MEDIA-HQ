@@ -79,7 +79,8 @@ export default async function CommitteePage({ params }: PageProps<"/committees/[
         </dl>
         <p className="text-sm text-muted-foreground">
           <span className="font-medium text-foreground">{active.length}</span> active · {rows.length} total members ·{" "}
-          {committeeTeams.filter((t) => t.is_active).length} teams
+          {committeeTeams.filter((t) => t.is_active).length} teams ·{" "}
+          <Link href={`/tasks?committee=${committee.id}`} className="underline-offset-4 hover:underline">Committee tasks</Link>
           {pendingInvites !== null && (
             <> · <Link href="/people/invites" className="underline-offset-4 hover:underline">{pendingInvites} pending invites</Link></>
           )}

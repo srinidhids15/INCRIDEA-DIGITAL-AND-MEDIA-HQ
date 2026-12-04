@@ -4,24 +4,50 @@ import { createClient } from "@/lib/supabase/server";
 import { fetchAll, getCommittees, getDirectory, getMyProfile, getTaxonomy, getTeams, type DirectoryPerson } from "@/lib/people/queries";
 import { access } from "@/lib/people/access";
 import { completion } from "@/lib/people/completion";
-import { ACADEMIC_YEARS, yearLabel } from "@/lib/people/constants";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CommitteeTag, Level, RoleBadge } from "@/components/people/badges";
-import { SkillDistribution } from "@/components/people/skill-distribution";
+import { DueLabel, TaskStatusBadge, WorkloadBadge } from "@/components/tasks/task-badges";
+import { getTasks, getWorkload, getWorkloadSettings, taskAccess, type TaskRow } from "@/lib/tasks/queries";
+import { dueBucket } from "@/lib/tasks/dates";
+import { ACTIVE, STATUSES, isActive } from "@/lib/tasks/workflow";
+import { workloadLevel, WORKLOAD_LABEL, type WorkloadLevel } from "@/lib/tasks/workload";
+import { getDuties, getEvents, getOpenRequests, getRequirements, type Duty, type EventRow, type RequirementRow } from "@/lib/events/queries";
+import { coverage, eventTiming, formatDay, formatTime } from "@/lib/events/schedule";
+import { DutyStatusBadge } from "@/components/events/event-badges";
 
 export const instant = false;
 
-/** A row of plain numbers: the dashboard's only "stat" element, kept deliberately small. */
-function Stats({ items }: { items: { label: string; value: number | string; href?: string }[] }) {
+/** A short list of tasks with status and deadline. */
+function TaskList({ tasks, now, empty }: { tasks: TaskRow[]; now: Date; empty: string }) {
+  if (!tasks.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
   return (
-    <dl className="grid grid-cols-2 divide-x divide-y rounded-xl border sm:grid-cols-4 sm:divide-y-0">
+    <ul className="space-y-2">
+      {tasks.map((t) => (
+        <li key={t.id} className="flex items-center justify-between gap-2 text-sm">
+          <Link href={`/tasks/${t.id}`} className="min-w-0 truncate hover:underline">{t.title}</Link>
+          <span className="flex shrink-0 items-center gap-2 text-xs">
+            <DueLabel task={t} now={now} />
+            <TaskStatusBadge status={t.status} className="hidden sm:inline-flex" />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const byDue = (a: TaskRow, b: TaskRow) => (a.due_at ? Date.parse(a.due_at) : Infinity) - (b.due_at ? Date.parse(b.due_at) : Infinity);
+
+/** A row of plain numbers: the dashboard's only "stat" element, kept deliberately small. */
+function Stats({ items }: { items: { label: string; value: number | string; href?: string; tone?: string }[] }) {
+  return (
+    <dl className={`grid grid-cols-2 divide-x divide-y rounded-xl border sm:divide-y-0 ${items.length === 5 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
       {items.map((s) => (
         <div key={s.label} className="p-3">
           <dt className="text-xs text-muted-foreground">{s.label}</dt>
-          <dd className="mt-0.5 text-xl font-semibold tabular-nums">
+          <dd className={`mt-0.5 text-xl font-semibold tabular-nums ${s.tone ?? ""}`}>
             {s.href ? <Link href={s.href} className="hover:underline">{s.value}</Link> : s.value}
           </dd>
         </div>
@@ -37,13 +63,30 @@ export default async function HomePage() {
   const firstName = (profile.full_name ?? profile.email).split(/[\s@]/)[0];
   const supabase = await createClient();
 
-  const [me, taxonomy, committees, teams, people] = await Promise.all([
+  const [me, taxonomy, committees, teams, people, tasks, workload, bandsFor, events, duties, reqs, openRequests] = await Promise.all([
     getMyProfile(profile.id),
     getTaxonomy(),
     getCommittees(edition?.id),
     getTeams(edition?.id),
     edition ? getDirectory(edition.id) : Promise.resolve([] as DirectoryPerson[]),
+    edition ? getTasks(edition.id) : Promise.resolve([] as TaskRow[]),
+    getWorkload(),
+    getWorkloadSettings(),
+    edition ? getEvents(edition.id) : Promise.resolve([] as EventRow[]),
+    edition ? getDuties(edition.id) : Promise.resolve([] as Duty[]),
+    edition ? getRequirements(edition.id) : Promise.resolve([] as RequirementRow[]),
+    getOpenRequests(),
   ]);
+  const now = new Date();
+  const tc = taskAccess(session, teams);
+  const overdue = (t: TaskRow) => dueBucket(t, now) === "overdue";
+  const waitingReview = (t: TaskRow) => t.status === "submitted" || t.status === "under_review";
+  const mineTasks = tasks.filter((t) => tc.assigned(t));
+  const myOpen = mineTasks.filter((t) => isActive(t.status)).sort(byDue);
+  const loadOf = (personId: string, committeeId: string) => {
+    const n = workload.active.get(personId) ?? 0;
+    return { n, level: workloadLevel(n, bandsFor(committeeId)) };
+  };
   const skillById = new Map(taxonomy.skills.map((s) => [s.id, s]));
   const kindCount = (skills: { skill_id: string; proficiency: number | null }[], kind: string) =>
     skills.filter((s) => skillById.get(s.skill_id)?.kind === kind).length;
@@ -185,6 +228,171 @@ export default async function HomePage() {
         </Card>
       </section>
 
+      {/* Member view: my tasks. */}
+      {memberships.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-medium">My tasks</h2>
+            <Link href="/my-work" className="text-sm text-muted-foreground hover:text-foreground hover:underline">All my work</Link>
+          </div>
+          <Stats
+            items={[
+              { label: "Open", value: myOpen.length, href: "/my-work" },
+              { label: "Due today", value: myOpen.filter((t) => dueBucket(t, now) === "today").length, href: "/my-work?due=today" },
+              { label: "Overdue", value: myOpen.filter(overdue).length, href: "/my-work?due=overdue", tone: myOpen.some(overdue) ? "text-destructive" : "" },
+              { label: "Revision requests", value: myOpen.filter((t) => t.status === "revision_required").length, href: "/my-work?status=revision_required" },
+              { label: "Completed", value: mineTasks.filter((t) => t.status === "completed" || t.status === "approved").length, href: "/my-work?status=completed" },
+            ]}
+          />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card size="sm">
+              <CardHeader><CardTitle>Upcoming deadlines</CardTitle></CardHeader>
+              <CardContent>
+                <TaskList tasks={myOpen.filter((t) => !waitingReview(t)).slice(0, 6)} now={now} empty="Nothing on your plate right now." />
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardHeader><CardTitle>Waiting for review</CardTitle></CardHeader>
+              <CardContent>
+                <TaskList tasks={myOpen.filter(waitingReview).slice(0, 6)} now={now} empty="No submissions waiting." />
+              </CardContent>
+            </Card>
+          </div>
+        </section>
+      )}
+
+      {/* Events: my next duties; coordinators+ also see coverage gaps in their committees (super admins: all). */}
+      {edition && (memberships.length > 0 || can.isSuper) && (() => {
+        const myIds = new Set(memberships.map((m) => m.id));
+        const eventById = new Map(events.map((e) => [e.id, e]));
+        const myDuties = duties.filter((d) => myIds.has(d.membership_id) && d.status !== "cancelled" && d.status !== "completed" && Date.parse(d.ends_at) > now.getTime()).slice(0, 5);
+        const oversees = can.isSuper || overseen.length > 0;
+        const watched = (cid: string) => can.isSuper || can.atLeast(cid, "coordinator");
+        const live = events.filter((e) => ["upcoming", "ongoing"].includes(eventTiming(e, now)));
+        const gaps = live
+          .map((e) => ({ e, c: coverage(reqs.filter((r) => r.event_id === e.id && watched(r.committee_id)), duties.filter((d) => d.event_id === e.id && watched(d.committee_id))).total }))
+          .filter((x) => x.c.mandatoryGaps > 0);
+        const myRequests = openRequests.filter((r) => {
+          const d = duties.find((x) => x.id === r.assignment_id);
+          return d && watched(d.committee_id);
+        });
+        if (!myDuties.length && !oversees) return null;
+        return (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-medium">Events</h2>
+              <Link href="/events" className="text-sm text-muted-foreground hover:text-foreground hover:underline">All events</Link>
+            </div>
+            {oversees && (
+              <Stats
+                items={[
+                  { label: "Upcoming events", value: live.filter((e) => eventTiming(e, now) === "upcoming").length, href: "/events?tab=upcoming" },
+                  { label: "Ongoing", value: live.filter((e) => eventTiming(e, now) === "ongoing").length, href: "/events?tab=ongoing" },
+                  { label: "Events with gaps", value: gaps.length, href: "/coverage?gaps=1", tone: gaps.length ? "text-amber-700 dark:text-amber-400" : "" },
+                  { label: "Change requests", value: myRequests.length, href: "/duties", tone: myRequests.length ? "text-amber-700 dark:text-amber-400" : "" },
+                ]}
+              />
+            )}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {memberships.length > 0 && (
+              <Card size="sm">
+                <CardHeader className="flex flex-row items-center justify-between">
+                  <CardTitle>My upcoming duties</CardTitle>
+                  <Link href="/my-events" className="text-xs text-muted-foreground hover:underline">My assignments</Link>
+                </CardHeader>
+                <CardContent>
+                  {myDuties.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No duties coming up.</p>
+                  ) : (
+                    <ul className="divide-y text-sm">
+                      {myDuties.map((d) => (
+                        <li key={d.id} className="flex items-center justify-between gap-2 py-2">
+                          <div className="min-w-0">
+                            <Link href="/my-events" className="block truncate font-medium hover:underline">{d.responsibility}</Link>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {eventById.get(d.event_id)?.name} · {formatDay(d.reporting_at ?? d.starts_at)}, {formatTime(d.reporting_at ?? d.starts_at)}
+                            </p>
+                          </div>
+                          <DutyStatusBadge status={d.status} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+              )}
+              {oversees && (
+                <Card size="sm">
+                  <CardHeader className="flex flex-row items-center justify-between">
+                    <CardTitle>Coverage gaps</CardTitle>
+                    <Link href="/coverage" className="text-xs text-muted-foreground hover:underline">Coverage planner</Link>
+                  </CardHeader>
+                  <CardContent>
+                    {gaps.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">Every mandatory position is filled.</p>
+                    ) : (
+                      <ul className="divide-y text-sm">
+                        {gaps.slice(0, 6).map(({ e, c }) => (
+                          <li key={e.id} className="flex items-center justify-between gap-2 py-2">
+                            <Link href={`/events/${e.id}`} className="min-w-0 truncate font-medium hover:underline">{e.name}</Link>
+                            <span className="shrink-0 text-xs text-amber-700 dark:text-amber-400">{c.mandatoryGaps} unfilled</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* Team leaders: each team they lead (unless they already oversee the whole committee). */}
+      {tc.ledTeams.filter((t) => !can.atLeast(t.committee_id, "coordinator")).map((team) => {
+        const teamTasks = tasks.filter((t) => t.team_id === team.id);
+        const open = teamTasks.filter((t) => isActive(t.status) || t.status === "backlog");
+        const members = people.filter((p) => p.memberships.some((m) => m.status === "active" && m.team_ids.includes(team.id)));
+        return (
+          <section key={team.id} className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-medium">{team.name}</h2>
+              <Link href={`/tasks?team=${team.id}`} className="text-sm text-muted-foreground hover:text-foreground hover:underline">Team tasks</Link>
+            </div>
+            <Stats
+              items={[
+                { label: "Open tasks", value: open.length, href: `/tasks?team=${team.id}` },
+                { label: "Overdue", value: open.filter(overdue).length, href: `/tasks?team=${team.id}&due=overdue`, tone: open.some(overdue) ? "text-destructive" : "" },
+                { label: "Pending assignment", value: teamTasks.filter((t) => t.status === "backlog" || t.status === "assigned").length, href: `/tasks?team=${team.id}&status=assigned` },
+                { label: "To review", value: teamTasks.filter((t) => waitingReview(t) && tc.actor(t).reviewer).length, href: `/tasks?team=${team.id}&scope=review` },
+              ]}
+            />
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card size="sm">
+                <CardHeader><CardTitle>Member responsibilities</CardTitle></CardHeader>
+                <CardContent>
+                  <ul className="space-y-2 text-sm">
+                    {members.map((p) => {
+                      const l = loadOf(p.id, team.committee_id);
+                      return (
+                        <li key={p.id} className="flex items-center justify-between gap-2">
+                          <Link href={`/people/${p.id}`} className="truncate hover:underline">{p.full_name ?? p.email}</Link>
+                          <WorkloadBadge level={l.level} count={l.n} />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </CardContent>
+              </Card>
+              <Card size="sm">
+                <CardHeader><CardTitle>Deadlines</CardTitle></CardHeader>
+                <CardContent><TaskList tasks={open.filter((t) => t.due_at).sort(byDue).slice(0, 6)} now={now} empty="No deadlines set." /></CardContent>
+              </Card>
+            </div>
+          </section>
+        );
+      })}
+
       {/* Super Admin: whole edition. */}
       {showOrg && edition && (
         <section className="space-y-4">
@@ -197,7 +405,59 @@ export default async function HomePage() {
               { label: "Incomplete profiles", value: incomplete.size },
             ]}
           />
+          <Stats
+            items={[
+              { label: "Total tasks", value: tasks.filter((t) => t.status !== "cancelled").length, href: "/tasks" },
+              { label: "Active", value: tasks.filter((t) => isActive(t.status)).length, href: "/tasks" },
+              { label: "Completed", value: tasks.filter((t) => t.status === "completed").length, href: "/tasks?status=completed" },
+              { label: "Overdue", value: tasks.filter(overdue).length, href: "/tasks?due=overdue", tone: tasks.some(overdue) ? "text-destructive" : "" },
+              { label: "Pending approvals", value: tasks.filter(waitingReview).length, href: "/tasks?scope=review" },
+            ]}
+          />
           <div className="grid gap-4 lg:grid-cols-3">
+            <Card size="sm">
+              <CardHeader><CardTitle>Committee progress</CardTitle></CardHeader>
+              <CardContent>
+                <ul className="space-y-3 text-sm">
+                  {committees.map((c) => {
+                    const ct = tasks.filter((t) => t.committee_id === c.id && t.status !== "cancelled");
+                    const doneN = ct.filter((t) => t.status === "completed" || t.status === "approved").length;
+                    return (
+                      <li key={c.id} className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <Link href={`/tasks?committee=${c.id}`} className="hover:underline"><CommitteeTag name={c.name} color={c.color} /></Link>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {doneN}/{ct.length} done{ct.filter(overdue).length ? ` · ${ct.filter(overdue).length} overdue` : ""}
+                          </span>
+                        </div>
+                        <Progress value={ct.length ? (doneN / ct.length) * 100 : 0} aria-label={`${c.name} progress`} />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle>Workload distribution</CardTitle>
+                <Link href="/tasks/workload" className="text-xs text-muted-foreground hover:underline">Details</Link>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-2 text-sm">
+                  {(["available", "normal", "high", "overloaded"] as WorkloadLevel[]).map((l) => (
+                    <li key={l} className="flex items-center justify-between">
+                      <span>{WORKLOAD_LABEL[l]}</span>
+                      <span className="tabular-nums">
+                        {activeIn().filter((p) => {
+                          const m = p.memberships.find((x) => x.status === "active");
+                          return m && loadOf(p.id, m.committee_id).level === l;
+                        }).length}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
             <Card size="sm">
               <CardHeader><CardTitle>Members by committee</CardTitle></CardHeader>
               <CardContent>
@@ -211,31 +471,6 @@ export default async function HomePage() {
                 </ul>
               </CardContent>
             </Card>
-            <Card size="sm">
-              <CardHeader><CardTitle>Members by academic year</CardTitle></CardHeader>
-              <CardContent>
-                <ul className="space-y-2 text-sm">
-                  {ACADEMIC_YEARS.map((y) => ({ y, n: activeIn().filter((p) => p.year_of_study === y).length }))
-                    .filter((r) => r.n > 0)
-                    .map((r) => (
-                      <li key={r.y} className="flex items-center justify-between">
-                        <Link href={`/people?year=${r.y}`} className="hover:underline">{yearLabel(r.y)}</Link>
-                        <span className="tabular-nums">{r.n}</span>
-                      </li>
-                    ))}
-                  {activeIn().some((p) => !p.year_of_study) && (
-                    <li className="flex items-center justify-between text-muted-foreground">
-                      <span>Not set</span>
-                      <span className="tabular-nums">{activeIn().filter((p) => !p.year_of_study).length}</span>
-                    </li>
-                  )}
-                </ul>
-              </CardContent>
-            </Card>
-            <Card size="sm">
-              <CardHeader><CardTitle>Top skills</CardTitle></CardHeader>
-              <CardContent><SkillDistribution people={activeIn()} catalogue={taxonomy.skills} kind="skill" limit={6} /></CardContent>
-            </Card>
           </div>
         </section>
       )}
@@ -243,8 +478,12 @@ export default async function HomePage() {
       {/* Heads and coordinators: each committee they oversee. */}
       {overseen.map((c) => {
         const active = activeIn(c.id);
-        const committeeTeams = teams.filter((t) => t.committee_id === c.id && t.is_active);
         const incompleteHere = active.filter((p) => incomplete.has(p.id)).sort((a, b) => incomplete.get(a.id)! - incomplete.get(b.id)!);
+        const ct = tasks.filter((t) => t.committee_id === c.id && t.status !== "cancelled");
+        const busy = active
+          .map((p) => ({ p, l: loadOf(p.id, c.id) }))
+          .filter((x) => x.l.level === "high" || x.l.level === "overloaded")
+          .sort((a, b) => b.l.n - a.l.n);
         return (
           <section key={c.id} className="space-y-4">
             <h2 className="flex items-center gap-2 text-sm font-medium">
@@ -252,37 +491,57 @@ export default async function HomePage() {
             </h2>
             <Stats
               items={[
+                { label: "Open tasks", value: ct.filter((t) => isActive(t.status) || t.status === "backlog").length, href: `/tasks?committee=${c.id}` },
+                { label: "Overdue", value: ct.filter(overdue).length, href: `/tasks?committee=${c.id}&due=overdue`, tone: ct.some(overdue) ? "text-destructive" : "" },
+                { label: "Pending reviews", value: ct.filter(waitingReview).length, href: `/tasks?committee=${c.id}&scope=review` },
                 { label: "Active members", value: active.length, href: `/people?committee=${c.id}` },
-                { label: "Teams", value: committeeTeams.length, href: `/committees/${c.slug}` },
                 { label: "Pending invites", value: pendingInvites.filter((i) => i.committee_id === c.id).length, href: "/people/invites" },
-                { label: "Incomplete profiles", value: incompleteHere.length },
               ]}
             />
             <div className="grid gap-4 lg:grid-cols-3">
               <Card size="sm">
-                <CardHeader><CardTitle>Team sizes</CardTitle></CardHeader>
+                <CardHeader><CardTitle>Tasks by status</CardTitle></CardHeader>
                 <CardContent>
-                  {committeeTeams.length ? (
+                  <ul className="space-y-1.5 text-sm">
+                    {STATUSES.filter((st) => ct.some((t) => t.status === st.value)).map((st) => (
+                      <li key={st.value} className="flex items-center justify-between">
+                        <Link href={`/tasks?committee=${c.id}&status=${st.value}`} className="hover:underline">{st.label}</Link>
+                        <span className="tabular-nums">{ct.filter((t) => t.status === st.value).length}</span>
+                      </li>
+                    ))}
+                    {ct.length === 0 && <li className="text-muted-foreground">No tasks yet.</li>}
+                  </ul>
+                </CardContent>
+              </Card>
+              <Card size="sm">
+                <CardHeader><CardTitle>Overdue &amp; upcoming</CardTitle></CardHeader>
+                <CardContent>
+                  <TaskList
+                    tasks={ct.filter((t) => ACTIVE.includes(t.status) && t.due_at && Date.parse(t.due_at) < now.getTime() + 7 * 86_400_000).sort(byDue).slice(0, 7)}
+                    now={now}
+                    empty="Nothing due in the next 7 days."
+                  />
+                </CardContent>
+              </Card>
+              <Card size="sm">
+                <CardHeader className="flex flex-row items-center justify-between">
+                  <CardTitle>High workloads</CardTitle>
+                  <Link href="/tasks/workload" className="text-xs text-muted-foreground hover:underline">Workload</Link>
+                </CardHeader>
+                <CardContent>
+                  {busy.length ? (
                     <ul className="space-y-2 text-sm">
-                      {committeeTeams.map((t) => (
-                        <li key={t.id} className="flex items-center justify-between gap-2">
-                          <Link href={`/teams/${t.id}`} className="truncate hover:underline">{t.name}</Link>
-                          <span className="tabular-nums">{active.filter((p) => p.memberships.some((m) => m.team_ids.includes(t.id))).length}</span>
+                      {busy.slice(0, 6).map(({ p, l }) => (
+                        <li key={p.id} className="flex items-center justify-between gap-2">
+                          <Link href={`/people/${p.id}`} className="truncate hover:underline">{p.full_name ?? p.email}</Link>
+                          <WorkloadBadge level={l.level} count={l.n} />
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-sm text-muted-foreground">No teams yet.</p>
+                    <p className="text-sm text-muted-foreground">Nobody is above normal workload.</p>
                   )}
                 </CardContent>
-              </Card>
-              <Card size="sm">
-                <CardHeader><CardTitle>Skills</CardTitle></CardHeader>
-                <CardContent><SkillDistribution people={active} catalogue={taxonomy.skills} kind="skill" limit={5} /></CardContent>
-              </Card>
-              <Card size="sm">
-                <CardHeader><CardTitle>Software</CardTitle></CardHeader>
-                <CardContent><SkillDistribution people={active} catalogue={taxonomy.skills} kind="software" limit={5} /></CardContent>
               </Card>
             </div>
             {incompleteHere.length > 0 && (

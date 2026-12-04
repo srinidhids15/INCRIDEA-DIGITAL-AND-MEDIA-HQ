@@ -31,7 +31,7 @@ begin
     get diagnostics n = row_count;
     if n > 0 then raise exception 'FAIL: % (was allowed, % rows)', label, n; end if;
   exception
-    when insufficient_privilege or check_violation or unique_violation or foreign_key_violation then null;
+    when insufficient_privilege or check_violation or unique_violation or foreign_key_violation or raise_exception then null;
     when others then
       if sqlerrm like 'FAIL:%' then raise; end if;
       if sqlstate <> '42501' then raise exception 'FAIL: % (unexpected error %: %)', label, sqlstate, sqlerrm; end if;

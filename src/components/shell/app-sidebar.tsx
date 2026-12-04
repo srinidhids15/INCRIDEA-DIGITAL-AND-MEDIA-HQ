@@ -18,12 +18,14 @@ export function AppSidebar({
   isCoordinator,
   isHead,
   isSuperAdmin,
+  inboxCount = 0,
 }: {
   user: { name: string; email: string; avatarUrl: string | null };
   committees: Committee[];
   isCoordinator: boolean;
   isHead: boolean;
   isSuperAdmin: boolean;
+  inboxCount?: number;
 }) {
   const pathname = usePathname();
   const canSee = (minRole?: string) =>
@@ -72,6 +74,9 @@ export function AppSidebar({
                       </SidebarMenuButton>
                     )}
                     {item.soon && <SidebarMenuBadge className="text-[10px] font-normal text-muted-foreground/70">Soon</SidebarMenuBadge>}
+                    {item.href === "/inbox" && inboxCount > 0 && (
+                      <SidebarMenuBadge className="tabular-nums" aria-label={`${inboxCount} unread`}>{inboxCount > 99 ? "99+" : inboxCount}</SidebarMenuBadge>
+                    )}
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>

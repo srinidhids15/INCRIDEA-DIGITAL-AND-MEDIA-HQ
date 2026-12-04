@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import { ListTodoIcon } from "lucide-react";
 import { getSession } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
 import { getCommittees, getDirectory, getTaxonomy, getTeams } from "@/lib/people/queries";
 import { access } from "@/lib/people/access";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -51,10 +53,13 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
           </h1>
           {team.description && <p className="max-w-2xl text-sm text-muted-foreground">{team.description}</p>}
         </div>
-        {canManage && (
+        {(
           <div className="flex gap-2">
-            <TeamDialog team={team} />
-            <TeamActiveToggle teamId={team.id} isActive={team.is_active} />
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link href={`/tasks?team=${team.id}`} />}>
+              <ListTodoIcon /> Team tasks
+            </Button>
+            {canManage && <TeamDialog team={team} />}
+            {canManage && <TeamActiveToggle teamId={team.id} isActive={team.is_active} />}
           </div>
         )}
       </div>

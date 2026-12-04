@@ -1,5 +1,5 @@
 import {
-  Activity, CalendarClock, CalendarDays, CheckSquare, FileBarChart, GitPullRequestArrow,
+  Activity, CalendarCheck, CalendarClock, CalendarRange, ClipboardList, LayoutGrid, Settings2, Gauge, SlidersHorizontal, CalendarDays, CheckSquare, FileBarChart, GitPullRequestArrow,
   Home, Inbox, ListTodo, MailPlus, Palette, Settings, Sparkles, Users, UsersRound, type LucideIcon,
 } from "lucide-react";
 
@@ -17,16 +17,28 @@ export const NAV: { label?: string; items: NavItem[] }[] = [
   {
     items: [
       { title: "Home", href: "/", icon: Home },
-      { title: "My Work", href: "/my-work", icon: CheckSquare, soon: true },
-      { title: "Inbox", href: "/inbox", icon: Inbox, soon: true },
+      { title: "My Work", href: "/my-work", icon: CheckSquare },
+      { title: "Inbox", href: "/inbox", icon: Inbox },
     ],
   },
   {
     label: "Work",
     items: [
-      { title: "Tasks", href: "/tasks", icon: ListTodo, soon: true },
+      { title: "Tasks", href: "/tasks", icon: ListTodo },
+      { title: "Workload", href: "/tasks/workload", icon: Gauge, minRole: "coordinator" },
+      { title: "Task Settings", href: "/admin/task-settings", icon: SlidersHorizontal, minRole: "head" },
       { title: "Requests", href: "/requests", icon: GitPullRequestArrow, soon: true },
-      { title: "Events & Coverage", href: "/events", icon: CalendarDays, soon: true },
+    ],
+  },
+  {
+    label: "Events",
+    items: [
+      { title: "Events", href: "/events", icon: CalendarDays },
+      { title: "Event Calendar", href: "/events/calendar", icon: CalendarRange },
+      { title: "Coverage Planner", href: "/coverage", icon: LayoutGrid, minRole: "coordinator" },
+      { title: "Duty Schedule", href: "/duties", icon: ClipboardList },
+      { title: "My Event Assignments", href: "/my-events", icon: CalendarCheck },
+      { title: "Event Settings", href: "/admin/event-settings", icon: Settings2, minRole: "head" },
     ],
   },
   {
