@@ -11,6 +11,10 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CommitteeTag, Level, PersonAvatar, RoleBadge, StatusBadge } from "@/components/people/badges";
+import { getAvailability } from "@/lib/availability/queries";
+import { canSeeAvailability, dayState, reasonLabel, upcoming } from "@/lib/availability/availability";
+import { istDay } from "@/lib/tasks/dates";
+import { formatDay } from "@/lib/events/schedule";
 import { DirectoryFilters } from "./directory-filters";
 
 export const metadata: Metadata = { title: "Directory" };
@@ -24,11 +28,12 @@ export default async function DirectoryPage({ searchParams }: PageProps<"/people
   const can = access(session);
 
   if (!session.edition) return <p className="text-sm text-muted-foreground">There is no active edition yet.</p>;
-  const [people, taxonomy, committees, teams] = await Promise.all([
+  const [people, taxonomy, committees, teams, av] = await Promise.all([
     getDirectory(session.edition.id),
     getTaxonomy(),
     getCommittees(session.edition.id),
     getTeams(session.edition.id),
+    getAvailability(session.edition.id),
   ]);
 
   const result = filterDirectory(people, params, taxonomy.skills);
@@ -47,6 +52,18 @@ export default async function DirectoryPage({ searchParams }: PageProps<"/people
       .slice(0, n);
   const scoped = (p: (typeof people)[number]) =>
     p.memberships.filter((m) => (!params.committee || m.committee_id === params.committee) && ((params.status ?? "active") === "all" || m.status === (params.status ?? "active")));
+
+  // Today's availability, only for people whose blocks the viewer may see (otherwise "no blocks" means nothing).
+  const viewer = { id: session.profile.id, isSuper: can.isSuper, memberships: people.find((p) => p.id === session.profile.id)?.memberships ?? [] };
+  const today = istDay(new Date());
+  const availability = (p: (typeof people)[number]) => {
+    if (!canSeeAvailability(viewer, p)) return null;
+    const blocks = av.blocksOf.get(p.id) ?? [];
+    const state = dayState(blocks, today);
+    if (state !== "free") return { away: true, text: state === "away" ? "Away today" : "Away part of today" };
+    const next = upcoming(blocks)[0];
+    return next ? { away: false, text: `Away ${formatDay(next.starts_at)} · ${reasonLabel(next.reason)}` } : { away: false, text: "Available" };
+  };
 
   const href = (page: number) => {
     const sp = new URLSearchParams(Object.entries({ ...params, page: String(page) }).filter(([, v]) => v) as [string, string][]);
@@ -128,12 +145,14 @@ export default async function DirectoryPage({ searchParams }: PageProps<"/people
                 <TableHead className="hidden lg:table-cell">Teams</TableHead>
                 <TableHead className="hidden md:table-cell">Year</TableHead>
                 <TableHead className="hidden md:table-cell">Top skills</TableHead>
+                <TableHead className="hidden sm:table-cell">Availability</TableHead>
                 <TableHead className="hidden sm:table-cell">Status</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {result.rows.map((p) => {
                 const ms = scoped(p);
+                const avail = availability(p);
                 return (
                   <TableRow key={p.id} className="relative">
                     <TableCell>
@@ -168,6 +187,9 @@ export default async function DirectoryPage({ searchParams }: PageProps<"/people
                           </div>
                         ))}
                       </div>
+                    </TableCell>
+                    <TableCell className="hidden text-xs sm:table-cell">
+                      <span className={avail?.away ? "font-medium" : "text-muted-foreground"}>{avail?.text ?? "—"}</span>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
                       <StatusBadge status={ms.some((m) => m.status === "active") ? "active" : "inactive"} />

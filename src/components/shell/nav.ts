@@ -48,7 +48,7 @@ export const NAV: { label?: string; items: NavItem[] }[] = [
       { title: "Teams", href: "/teams", icon: UsersRound },
       { title: "Invitations", href: "/people/invites", icon: MailPlus, minRole: "coordinator" },
       { title: "Skills Library", href: "/admin/skills", icon: Sparkles, minRole: "head" },
-      { title: "Availability", href: "/availability", icon: CalendarClock, soon: true },
+      { title: "Availability", href: "/availability", icon: CalendarClock },
     ],
   },
   {

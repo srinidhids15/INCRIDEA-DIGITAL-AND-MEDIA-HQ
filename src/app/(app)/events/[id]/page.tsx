@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { AlertTriangleIcon, ExternalLinkIcon, LinkIcon, MapPinIcon, UserIcon } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { getCommittees, getDirectory, getTeams } from "@/lib/people/queries";
+import { awayFor, getAvailability } from "@/lib/availability/queries";
 import { getWorkload, getWorkloadSettings, membershipIndex } from "@/lib/tasks/queries";
 import { ACTIVE } from "@/lib/tasks/workflow";
 import { dueBucket, formatDue, toIstInput } from "@/lib/tasks/dates";
@@ -62,7 +63,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/ev
   const session = await getSession();
   if (!session.edition) notFound();
   const editionId = session.edition.id;
-  const [detail, people, committees, teams, config, workload, settingsFor, allDuties, allEvents, memberGear, reservations] = await Promise.all([
+  const [detail, people, committees, teams, config, workload, settingsFor, allDuties, allEvents, memberGear, reservations, av] = await Promise.all([
     getEventDetail(id),
     getDirectory(editionId),
     getCommittees(editionId),
@@ -74,6 +75,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/ev
     getEvents(editionId),
     getMemberEquipment(),
     getGearReservations(editionId),
+    getAvailability(editionId),
   ]);
   if (!detail) notFound();
   const { event, duties, requirements, deliverables, content, equipment, tasks, requests, activity } = detail;
@@ -130,7 +132,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/ev
     const candidates = people
       .map((p) => ({ p, m: p.memberships.find((m) => m.committee_id === committeeId && m.status === "active") }))
       .filter(({ m }) => m && (full || m.team_ids.some((t) => led.has(t))))
-      .map(({ p, m }) => ({ id: p.id, full_name: p.full_name, email: p.email, memberships: [m!], skills: p.skills, teamIds: m!.team_ids }));
+      .map(({ p, m }) => ({ id: p.id, full_name: p.full_name, email: p.email, memberships: [m!], skills: p.skills, teamIds: m!.team_ids, away: awayFor(av.blocksOf, p.id) }));
     const busy: DutyContext["busy"] = {};
     for (const d of allDuties) {
       if (d.status === "cancelled" || d.status === "completed") continue;

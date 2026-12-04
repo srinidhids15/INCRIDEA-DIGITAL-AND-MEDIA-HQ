@@ -259,7 +259,7 @@ export async function deleteRequirement(reqId: string): Promise<ActionResult> {
 
 // ───────────── Duties ─────────────
 
-export type Conflict = { kind: "duty_overlap" | "venue_clash" | "task_due"; title: string; starts_at: string; ends_at: string; location: string | null };
+export type Conflict = { kind: "duty_overlap" | "venue_clash" | "task_due" | "unavailable"; title: string; starts_at: string; ends_at: string; location: string | null };
 
 /** What clashes with a proposed duty (shown before saving). */
 export async function checkConflicts(membershipId: string, from: string, to: string, location: string | null, excludeId?: string): Promise<ActionResult<Conflict[]>> {

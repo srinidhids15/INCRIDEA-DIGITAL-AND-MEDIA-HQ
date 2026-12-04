@@ -23,6 +23,8 @@ import {
 import { CONTENT_PHASES, CONTENT_STATUSES, EQUIPMENT_SOURCES, EQUIPMENT_STATUSES } from "@/lib/events/constants";
 import { EQUIPMENT_CATEGORIES } from "@/lib/people/constants";
 import { recommend, type Candidate } from "@/lib/tasks/recommend";
+import { reasonLabel } from "@/lib/availability/availability";
+import { formatRange } from "@/lib/events/schedule";
 import type { WorkloadSettings } from "@/lib/tasks/workload";
 
 /** Ids every planner form carries for inserts. */
@@ -160,7 +162,7 @@ export type DutyContext = {
   canOverride: boolean;
 };
 
-const KIND_TEXT = { duty_overlap: "Overlapping duty", venue_clash: "Different venue at the same time", task_due: "Task due during this duty" } as const;
+const KIND_TEXT = { duty_overlap: "Overlapping duty", venue_clash: "Different venue at the same time", task_due: "Task due during this duty", unavailable: "Marked unavailable" } as const;
 
 export function DutyDialog({ ctx, value, preset, triggerLabel }: { ctx: DutyContext; value?: DutyValue; preset?: { roleId?: string; sessionId?: string }; triggerLabel?: string }) {
   const router = useRouter();
@@ -199,6 +201,7 @@ export function DutyDialog({ ctx, value, preset, triggerLabel }: { ctx: DutyCont
       skillIds,
       activeCount: new Map(Object.entries(ctx.activeCount)),
       settings: ctx.settings,
+      window: fromIso && toIso ? { from: fromIso, to: toIso } : null,
     });
   // Skilled people first (best fit, lightest load), then everyone else you can assign, by name.
   const skilled = role?.skill_id ? rank([role.skill_id]) : [];
@@ -286,6 +289,7 @@ export function DutyDialog({ ctx, value, preset, triggerLabel }: { ctx: DutyCont
                       <span className="block truncate text-xs text-muted-foreground">
                         {r.matches.length ? `Skill level ${Math.max(...r.matches.map((m) => m.proficiency ?? 0))}/4${r.matches.some((m) => m.verified) ? " · verified" : ""}` : role?.skill_id ? "No matching skill" : "Any member"}
                         {clash.length > 0 && <span className="text-amber-700 dark:text-amber-400"> · busy: {clash[0]!.label}</span>}
+                        {r.away && <span className="text-amber-700 dark:text-amber-400"> · away: {reasonLabel(r.away)}</span>}
                       </span>
                     </span>
                     <WorkloadBadge level={r.workload} count={r.active} />
@@ -296,7 +300,7 @@ export function DutyDialog({ ctx, value, preset, triggerLabel }: { ctx: DutyCont
             {ranked.length === 0 && <li className="px-2 py-1.5 text-sm text-muted-foreground">Nobody you can assign here.</li>}
           </ul>
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            <SparklesIcon className="size-3" /> Ranked by the role&rsquo;s skill and current task load. Weekly availability isn&rsquo;t tracked yet.
+            <SparklesIcon className="size-3" /> Ranked by the role&rsquo;s skill, current task load and time off during this slot.
           </p>
         </div>
 
@@ -340,8 +344,8 @@ export function DutyDialog({ ctx, value, preset, triggerLabel }: { ctx: DutyCont
             <ul className="space-y-1">
               {conflicts.map((c, i) => (
                 <li key={i}>
-                  <span className="font-medium">{KIND_TEXT[c.kind]}:</span> {c.title}
-                  <span className="text-muted-foreground"> · {new Date(c.starts_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}{c.location ? ` · ${c.location}` : ""}</span>
+                  {c.kind === "unavailable" ? <span className="font-medium">{c.title}</span> : <><span className="font-medium">{KIND_TEXT[c.kind]}:</span> {c.title}</>}
+                  <span className="text-muted-foreground"> · {formatRange(c.starts_at, c.kind === "unavailable" ? c.ends_at : null)}{c.location ? ` · ${c.location}` : ""}</span>
                 </li>
               ))}
             </ul>

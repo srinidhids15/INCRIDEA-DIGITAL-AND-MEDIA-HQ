@@ -557,4 +557,50 @@ insert into public.event_assignment_requests (assignment_id, kind, message, requ
 select a.id, 'conflict', 'I have a lab viva until 10:00 on that day. Can someone cover the first half hour?', auth.uid()
 from public.event_assignments a where a.event_id = pg_temp.ev('INAUG') and a.responsibility = 'Gimbal operator';
 
+
+-- ───────── availability (Phase 4): blocks, fest-day shifts, live duty status ─────────
+create function pg_temp.away(p_email text, p_from timestamptz, p_to timestamptz, p_reason text, p_note text default null)
+returns void language sql as $$
+  insert into public.unavailability (profile_id, edition_id, starts_at, ends_at, reason, note, created_by)
+  values (pg_temp.pid(p_email), public.active_edition_id(), p_from, p_to, p_reason, p_note, pg_temp.pid(p_email))
+$$;
+create function pg_temp.shift(p_committee text, p_label text, p_from timestamptz, p_to timestamptz, p_cap int, p_by text)
+returns uuid language sql as $$
+  insert into public.shifts (edition_id, committee_id, label, starts_at, ends_at, capacity, created_by)
+  values (public.active_edition_id(), pg_temp.cm(p_committee), p_label, p_from, p_to, p_cap, pg_temp.pid(p_by)) returning id
+$$;
+create function pg_temp.signup(p_committee text, p_label text, p_email text, p_status text default 'preferred')
+returns void language sql as $$
+  insert into public.shift_signups (shift_id, membership_id, edition_id, committee_id, status)
+  select s.id, pg_temp.mem(p_email, p_committee), s.edition_id, s.committee_id, p_status
+  from public.shifts s where s.committee_id = pg_temp.cm(p_committee) and s.label = p_label
+$$;
+
+-- Default is available; only exceptions are recorded. Nobody has a duty inside these windows.
+select pg_temp.away('neha.salian@example.com', pg_temp.at(7, '00:00'), pg_temp.at(10, '00:00'), 'exam', 'Internal assessment 2');
+select pg_temp.away('siddharth.kini@example.com', pg_temp.at(4, '09:00'), pg_temp.at(5, '09:00'), 'travel', 'Cousin''s wedding');
+select pg_temp.away('lakshmi.bhandary@example.com', pg_temp.at(5, '09:00'), pg_temp.at(5, '12:00'), 'class', 'Lab makeup class');
+select pg_temp.away('manish.poojary@example.com', pg_temp.at(8, '00:00'), pg_temp.at(13, '00:00'), 'exam');
+
+select pg_temp.as_user('rohan.kamath@example.com');
+select pg_temp.shift('media', 'Day 1 · Morning', pg_temp.at(3, '08:00'), pg_temp.at(3, '14:00'), 4, 'rohan.kamath@example.com');
+select pg_temp.shift('media', 'Day 1 · Evening', pg_temp.at(3, '14:00'), pg_temp.at(3, '20:00'), 4, 'rohan.kamath@example.com');
+select pg_temp.shift('media', 'Day 2 · Morning', pg_temp.at(4, '08:00'), pg_temp.at(4, '14:00'), 3, 'rohan.kamath@example.com');
+select pg_temp.shift('media', 'Day 2 · Evening', pg_temp.at(4, '14:00'), pg_temp.at(4, '20:00'), 3, 'rohan.kamath@example.com');
+select pg_temp.shift('media', 'Day 2 · Night', pg_temp.at(4, '20:00'), pg_temp.at(5, '01:00'), 2, 'rohan.kamath@example.com');
+select pg_temp.shift('smc', 'Day 1 · Full day', pg_temp.at(3, '09:00'), pg_temp.at(3, '21:00'), null, 'ananya.rao@example.com');
+select pg_temp.shift('digital', 'Day 1 · Morning', pg_temp.at(3, '08:00'), pg_temp.at(3, '14:00'), 2, 'aishwarya.nair@example.com');
+select pg_temp.signup('media', 'Day 1 · Morning', 'kavya.acharya@example.com', 'confirmed');
+select pg_temp.signup('media', 'Day 1 · Morning', 'ishaan.prabhu@example.com', 'confirmed');
+select pg_temp.signup('media', 'Day 1 · Morning', 'pooja.mallya@example.com');
+select pg_temp.signup('media', 'Day 1 · Morning', 'varun.shetty@example.com');
+select pg_temp.signup('media', 'Day 1 · Evening', 'siddharth.kini@example.com');
+select pg_temp.signup('media', 'Day 2 · Evening', 'lakshmi.bhandary@example.com');
+select pg_temp.signup('smc', 'Day 1 · Full day', 'diya.hegde@example.com');
+select pg_temp.signup('digital', 'Day 1 · Morning', 'rahul.suvarna@example.com', 'confirmed');
+
+insert into public.duty_status (profile_id, edition_id, status, venue)
+values (pg_temp.pid('arjun.nayak@example.com'), public.active_edition_id(), 'on_duty', 'Campus-wide'),
+       (pg_temp.pid('kavya.acharya@example.com'), public.active_edition_id(), 'break', null);
+
 select set_config('request.jwt.claims', '', false);

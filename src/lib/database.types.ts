@@ -65,6 +65,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"duty_status": {
+                  Row: {
+                    "edition_id": string,"profile_id": string,"status": string,"updated_at": string,"venue": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "edition_id": string,"profile_id": string,"status": string,"updated_at"?: string,"venue"?: string | null
+                  }
+                  Update: {
+                    "edition_id"?: string,"profile_id"?: string,"status"?: string,"updated_at"?: string,"venue"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "duty_status_edition_id_fkey"
+      columns: ["edition_id"]
+isOneToOne: false
+      referencedRelation: "editions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "duty_status_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"edition_committees": {
                   Row: {
                     "committee_id": string,"edition_id": string
@@ -713,6 +739,64 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"shift_signups": {
+                  Row: {
+                    "committee_id": string,"confirmed_by": string | null,"created_at": string,"edition_id": string,"membership_id": string,"shift_id": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "committee_id": string,"confirmed_by"?: string | null,"created_at"?: string,"edition_id": string,"membership_id": string,"shift_id": string,"status"?: string
+                  }
+                  Update: {
+                    "committee_id"?: string,"confirmed_by"?: string | null,"created_at"?: string,"edition_id"?: string,"membership_id"?: string,"shift_id"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shift_signups_confirmed_by_fkey"
+      columns: ["confirmed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "shift_signups_membership_id_edition_id_committee_id_fkey"
+      columns: ["membership_id","edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "memberships"
+      referencedColumns: ["id","edition_id","committee_id"]
+    },{
+      foreignKeyName: "shift_signups_shift_id_edition_id_committee_id_fkey"
+      columns: ["shift_id","edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "shifts"
+      referencedColumns: ["id","edition_id","committee_id"]
+    }
+                  ]
+                },"shifts": {
+                  Row: {
+                    "capacity": number | null,"committee_id": string,"created_at": string,"created_by": string | null,"edition_id": string,"ends_at": string,"id": string,"label": string,"starts_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "capacity"?: number | null,"committee_id": string,"created_at"?: string,"created_by"?: string | null,"edition_id": string,"ends_at": string,"id"?: string,"label": string,"starts_at": string
+                  }
+                  Update: {
+                    "capacity"?: number | null,"committee_id"?: string,"created_at"?: string,"created_by"?: string | null,"edition_id"?: string,"ends_at"?: string,"id"?: string,"label"?: string,"starts_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shifts_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "shifts_edition_id_committee_id_fkey"
+      columns: ["edition_id","committee_id"]
+isOneToOne: false
+      referencedRelation: "edition_committees"
+      referencedColumns: ["edition_id","committee_id"]
+    }
+                  ]
                 },"skill_categories": {
                   Row: {
                     "created_at": string,"id": string,"is_active": boolean,"kind": Database["public"]['Enums']["skill_kind"],"name": string,"sort_order": number
@@ -1241,6 +1325,38 @@ isOneToOne: false
       referencedColumns: ["id","edition_id","committee_id"]
     }
                   ]
+                },"unavailability": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"edition_id": string,"ends_at": string,"id": string,"note": string | null,"profile_id": string,"reason": string,"starts_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"edition_id": string,"ends_at": string,"id"?: string,"note"?: string | null,"profile_id": string,"reason"?: string,"starts_at": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"edition_id"?: string,"ends_at"?: string,"id"?: string,"note"?: string | null,"profile_id"?: string,"reason"?: string,"starts_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "unavailability_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "unavailability_edition_id_fkey"
+      columns: ["edition_id"]
+isOneToOne: false
+      referencedRelation: "editions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "unavailability_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 }
           }
           Views: {
@@ -1264,6 +1380,9 @@ isOneToOne: false
                            },
 "can_grant_role":
 { Args: { "p_committee": string,"p_edition": string,"p_role": Database["public"]['Enums']["member_role"] }; Returns: boolean
+                           },
+"can_manage_availability":
+{ Args: { "p_edition": string,"p_profile": string }; Returns: boolean
                            },
 "can_manage_coverage":
 { Args: { "p_committee": string,"p_edition": string }; Returns: boolean
@@ -1294,6 +1413,12 @@ isOneToOne: false
                            },
 "can_verify_skills":
 { Args: { "p_profile": string }; Returns: boolean
+                           },
+"can_view_availability":
+{ Args: { "p_edition": string,"p_profile": string }; Returns: boolean
+                           },
+"can_view_signup":
+{ Args: { "p_edition": string,"p_membership": string }; Returns: boolean
                            },
 "can_view_task":
 { Args: { "p_task": string }; Returns: boolean
@@ -1332,6 +1457,9 @@ isOneToOne: false
                            },
 "is_edition_member":
 { Args: { "p_edition"?: string }; Returns: boolean
+                           },
+"is_own_membership":
+{ Args: { "p_membership": string }; Returns: boolean
                            },
 "is_super_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean

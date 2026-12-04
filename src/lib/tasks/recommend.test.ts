@@ -43,3 +43,17 @@ test("workload bands", () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map((n) => workloadLevel(n)), ["available", "available", "normal", "normal", "high", "high", "overloaded"]);
   assert.equal(workloadLevel(3, { normal_from: 3, high_from: 5, overloaded_from: 8 }), "normal");
 });
+
+test("time off overlapping the window sinks a candidate and says why", () => {
+  const away = [{ from: "2026-12-10T00:00:00Z", to: "2026-12-12T00:00:00Z", reason: "exam" }];
+  const pool = [{ ...person("expert-away", [[PR, 4, true], [CG, 4, true]]), away }, person("advanced-free", [[PR, 3], [CG, 3]])];
+  const rank = (window: { from: string; to: string } | null) =>
+    recommend({ people: pool, committeeId: "media", skillIds: [PR, CG], activeCount: new Map(), settings: DEFAULT_WORKLOAD, window });
+  const during = rank({ from: "2026-12-11T04:00:00Z", to: "2026-12-11T08:00:00Z" });
+  assert.equal(during[0]!.personId, "advanced-free");
+  assert.equal(during.find((r) => r.personId === "expert-away")!.away, "exam");
+  const after = rank({ from: "2026-12-12T00:00:00Z", to: "2026-12-12T02:00:00Z" }); // half-open: block has ended
+  assert.equal(after[0]!.personId, "expert-away");
+  assert.equal(after[0]!.away, null);
+  assert.equal(rank(null)[0]!.away, null);
+});

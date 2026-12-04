@@ -7,6 +7,9 @@ import { workloadLevel, WORKLOAD_LABEL, type WorkloadLevel } from "@/lib/tasks/w
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CommitteeTag, PersonAvatar } from "@/components/people/badges";
 import { WorkloadBadge } from "@/components/tasks/task-badges";
+import { getAvailability } from "@/lib/availability/queries";
+import { dayState } from "@/lib/availability/availability";
+import { istDay } from "@/lib/tasks/dates";
 
 export const metadata: Metadata = { title: "Workload" };
 export const instant = false;
@@ -16,13 +19,15 @@ const LEVELS: WorkloadLevel[] = ["available", "normal", "high", "overloaded"];
 export default async function WorkloadPage() {
   const session = await getSession();
   if (!session.edition) return <p className="text-sm text-muted-foreground">There is no active edition yet.</p>;
-  const [people, committees, teams, workload, bandsFor] = await Promise.all([
+  const [people, committees, teams, workload, bandsFor, av] = await Promise.all([
     getDirectory(session.edition.id),
     getCommittees(session.edition.id),
     getTeams(session.edition.id),
     getWorkload(),
     getWorkloadSettings(),
+    getAvailability(session.edition.id),
   ]);
+  const today = istDay(new Date());
   const can = taskAccess(session, teams);
   // Coordinators+ see their committees; team leaders see their own teams.
   const scopes = committees.flatMap((c) => {
@@ -37,8 +42,8 @@ export default async function WorkloadPage() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Workload</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Open tasks per person across all committees, to spread work fairly. These are indicators, not productivity scores, and
-          weekly availability isn&rsquo;t tracked yet. Heads set the bands in Task settings.
+          Open tasks per person across all committees, to spread work fairly. These are indicators, not productivity scores.
+          &ldquo;Away today&rdquo; comes from members&rsquo; time off on the Availability page. Heads set the bands in Task settings.
         </p>
       </div>
       {scopes.map(({ committee: c, teamIds }) => {
@@ -82,6 +87,7 @@ export default async function WorkloadPage() {
                             <PersonAvatar name={p.full_name ?? p.email} url={p.avatar_url} className="size-6" />
                             <span className="truncate">{p.full_name ?? p.email}</span>
                           </Link>
+                          {dayState(av.blocksOf.get(p.id) ?? [], today) !== "free" && <span className="ml-8 text-xs text-amber-700 dark:text-amber-400">Away today</span>}
                         </TableCell>
                         <TableCell className="hidden max-w-48 truncate text-muted-foreground md:table-cell">
                           {m.team_ids.map((id) => teams.find((t) => t.id === id)?.name).filter(Boolean).join(", ") || "—"}

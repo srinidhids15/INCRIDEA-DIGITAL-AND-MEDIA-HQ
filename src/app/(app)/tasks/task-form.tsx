@@ -18,6 +18,8 @@ import { createTask, updateTask } from "@/lib/tasks/actions";
 import { PRIORITIES } from "@/lib/tasks/workflow";
 import { recommend, type Candidate } from "@/lib/tasks/recommend";
 import { workloadLevel, type WorkloadSettings } from "@/lib/tasks/workload";
+import { fromIstInput } from "@/lib/tasks/dates";
+import { reasonLabel } from "@/lib/availability/availability";
 
 export type Scope = { committeeId: string; name: string; fullAccess: boolean; teamIds: string[] };
 type TeamOpt = { id: string; name: string; committee_id: string };
@@ -71,6 +73,7 @@ export function TaskForm({
   const [primary, setPrimary] = useState("");
   const [mode, setMode] = useState<"people" | "team">("people");
   const [teamPicked, setTeamPicked] = useState<string[] | null>(null); // team mode: reviewed member list
+  const [due, setDue] = useState(defaults.due_local ?? "");
 
   const skillName = new Map(skillOptions.map((o) => [o.value, o.label]));
   const counts = new Map(Object.entries(activeCount ?? {}));
@@ -86,9 +89,12 @@ export function TaskForm({
     const p = pool.find((x) => x.membershipId === membershipId)?.person;
     return p ? (p.full_name ?? p.email) : "?";
   };
+  // Availability "at the due time": the last 24 hours before the deadline.
+  const dueIso = fromIstInput(due);
+  const dueWindow = dueIso ? { from: new Date(Date.parse(dueIso) - 86_400_000).toISOString(), to: dueIso } : null;
   const recs =
     committee && people
-      ? recommend({ people: pool.map((x) => x.person), committeeId: committee, teamId: team || null, skillIds: skills, activeCount: counts, settings: bands }).slice(0, 8)
+      ? recommend({ people: pool.map((x) => x.person), committeeId: committee, teamId: team || null, skillIds: skills, activeCount: counts, settings: bands, window: dueWindow }).slice(0, 8)
       : [];
   const teamMembers = pool.filter((x) => team && x.teamIds.includes(team));
 
@@ -164,13 +170,13 @@ export function TaskForm({
                     {skills.length
                       ? "Suggested by required skills, level, verification and current open tasks."
                       : "Add required skills to see who fits best. Showing people with the lightest load."}{" "}
-                    Weekly availability isn&rsquo;t tracked yet.
+                    {dueWindow ? "People with time off in the 24 h before the deadline are ranked last and flagged." : "Set a deadline to check time off."}
                   </p>
                   {recs.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Nobody in this {scope?.fullAccess ? "committee" : "team"} has these skills yet.</p>
                   ) : (
                     <ul className="divide-y rounded-lg border">
-                      {(skills.length ? recs : [...recs].sort((a, b) => a.active - b.active)).map((r) => (
+                      {(skills.length ? recs : [...recs].sort((a, b) => Number(!!a.away) - Number(!!b.away) || a.active - b.active)).map((r) => (
                         <li key={r.membershipId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                           <span className="min-w-32 flex-1 font-medium">
                             {r.name}
@@ -186,6 +192,7 @@ export function TaskForm({
                               </span>
                             ))}
                           </span>
+                          {r.away && <span className="text-xs text-amber-700 dark:text-amber-400">Away: {reasonLabel(r.away)}</span>}
                           <WorkloadBadge level={r.workload} count={r.active} />
                           <Button type="button" size="xs" variant={assignees.includes(r.membershipId) ? "secondary" : "outline"} onClick={() => add(r.membershipId)} disabled={assignees.includes(r.membershipId)}>
                             {assignees.includes(r.membershipId) ? "Added" : <><PlusIcon /> Add</>}
@@ -300,7 +307,7 @@ export function TaskForm({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="due_at">Deadline <span className="font-normal text-muted-foreground">(IST)</span></Label>
-            <Input id="due_at" name="due_at" type="datetime-local" defaultValue={defaults.due_local ?? ""} />
+            <Input id="due_at" name="due_at" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
           </div>
         </div>
         <div className="space-y-1.5">

@@ -17,6 +17,7 @@ import { Progress } from "@/components/ui/progress";
 import { CommitteeTag, Level, PersonAvatar, RoleBadge, StatusBadge } from "@/components/people/badges";
 import { DutyStatusBadge } from "@/components/events/event-badges";
 import { formatDay, formatTime } from "@/lib/events/schedule";
+import { blockLabel, dutyStatusLabel, reasonLabel } from "@/lib/availability/availability";
 import { MembershipControls, VerifyToggle } from "./controls";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -57,11 +58,21 @@ export default async function ProfilePage({ params }: PageProps<"/people/[id]">)
   if (!p) notFound(); // missing, or hidden by RLS
 
   const memberships = membershipsRes.data ?? [];
+  // Time off and live status, if the viewer may see this person's availability (RLS decides; the rpc tells
+  // us whether "nothing listed" means available or just hidden).
+  const [canSeeAvail, blocksRes, statusRes] = editionId
+    ? await Promise.all([
+        supabase.rpc("can_view_availability", { p_profile: id, p_edition: editionId }),
+        supabase.from("unavailability").select("id, starts_at, ends_at, reason, note").eq("profile_id", id).eq("edition_id", editionId)
+          .gt("ends_at", new Date().toISOString()).order("starts_at").limit(5),
+        supabase.from("duty_status").select("status, venue").eq("profile_id", id).eq("edition_id", editionId).maybeSingle(),
+      ])
+    : [{ data: false }, { data: [] }, { data: null }];
   // Upcoming event duties (the duty sheet is visible to the whole edition).
   const dutiesRes = memberships.length
     ? await supabase
         .from("event_assignments")
-        .select("id, event_id, responsibility, reporting_at, starts_at, ends_at, location, status, event:events(name)")
+        .select("id, event_id, responsibility, reporting_at, starts_at, ends_at, location, status, ec:event_committees(event:events(name))")
         .in("membership_id", memberships.map((m) => m.id))
         .neq("status", "cancelled")
         .gt("ends_at", new Date().toISOString())
@@ -239,7 +250,7 @@ export default async function ProfilePage({ params }: PageProps<"/people/[id]">)
                       <div className="min-w-0">
                         <p className="font-medium">{d.responsibility}</p>
                         <Link href={`/events/${d.event_id}`} className="text-xs text-muted-foreground hover:underline">
-                          {(d.event as unknown as { name: string } | null)?.name} · {formatDay(d.reporting_at ?? d.starts_at)}, {formatTime(d.reporting_at ?? d.starts_at)}
+                          {(d.ec as unknown as { event: { name: string } | null } | null)?.event?.name} · {formatDay(d.reporting_at ?? d.starts_at)}, {formatTime(d.reporting_at ?? d.starts_at)}
                           {d.location && ` · ${d.location}`}
                         </Link>
                       </div>
@@ -293,7 +304,31 @@ export default async function ProfilePage({ params }: PageProps<"/people/[id]">)
                   </span>
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">Weekly availability and event schedules arrive with the Availability module.</p>
+              {canSeeAvail.data ? (
+                <>
+                  {statusRes.data && (
+                    <p>
+                      <span className="font-medium">{dutyStatusLabel(statusRes.data.status)}</span>
+                      {statusRes.data.venue && <span className="text-muted-foreground"> · {statusRes.data.venue}</span>}
+                    </p>
+                  )}
+                  {blocksRes.data?.length ? (
+                    <ul className="space-y-1">
+                      {blocksRes.data.map((b) => (
+                        <li key={b.id}>
+                          <span className="font-medium">{reasonLabel(b.reason)}</span>{" "}
+                          <span className="text-muted-foreground">{blockLabel(b)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-muted-foreground">No time off marked: available.</p>
+                  )}
+                  <Link href="/availability" className="text-xs underline">{isSelf ? "Manage your availability" : "Team availability"}</Link>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">Time off is visible to their team, their committee&rsquo;s team leaders, and coordinators and heads.</p>
+              )}
             </CardContent>
           </Card>
 
