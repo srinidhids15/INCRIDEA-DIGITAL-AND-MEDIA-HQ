@@ -63,6 +63,12 @@ function feedList(rows: { at: string; action: string; label: string; kind: strin
   );
 }
 
+/** Fail loudly: a query error must never show up as a zero on the dashboard. */
+const rows = <T,>(r: { data: T[] | null; error: unknown }) => {
+  if (r.error) throw r.error;
+  return r.data ?? [];
+};
+
 const byDue = (a: TaskRow, b: TaskRow) => (a.due_at ? Date.parse(a.due_at) : Infinity) - (b.due_at ? Date.parse(b.due_at) : Infinity);
 
 /** A row of plain numbers: the dashboard's only "stat" element, kept deliberately small. */
@@ -109,16 +115,16 @@ export default async function HomePage() {
   const [avail, opsProjects, projectInvites, myProjectRows, requests, inReview, notes, feed] = edition
     ? await Promise.all([
         getAvailability(edition.id),
-        supabase.from("projects").select("id, name, status, committee_id").eq("edition_id", edition.id).then((r) => r.data ?? []),
-        supabase.from("project_committees").select("committee_id").eq("edition_id", edition.id).eq("status", "invited").then((r) => r.data ?? []),
+        supabase.from("projects").select("id, name, status, committee_id").eq("edition_id", edition.id).then(rows),
+        supabase.from("project_committees").select("committee_id").eq("edition_id", edition.id).eq("status", "invited").then(rows),
         myMembershipIds.length
-          ? supabase.from("project_members").select("project:projects(id, name, status)").in("membership_id", myMembershipIds).then((r) => r.data ?? [])
+          ? supabase.from("project_members").select("project_id").in("membership_id", myMembershipIds).then(rows)
           : Promise.resolve([]),
-        supabase.from("support_requests").select("id, status, from_committee_id, to_committee_id").eq("edition_id", edition.id).then((r) => r.data ?? []),
-        supabase.from("assets").select("committee_id").eq("edition_id", edition.id).eq("status", "under_review").then((r) => r.data ?? []),
-        supabase.from("notifications").select("id, title, link, read_at, created_at").eq("profile_id", profile.id).order("created_at", { ascending: false }).limit(5).then((r) => r.data ?? []),
+        supabase.from("support_requests").select("id, status, from_committee_id, to_committee_id").eq("edition_id", edition.id).then(rows),
+        supabase.from("assets").select("committee_id").eq("edition_id", edition.id).eq("status", "under_review").then(rows),
+        supabase.from("notifications").select("id, title, link, read_at, created_at").eq("profile_id", profile.id).order("created_at", { ascending: false }).limit(5).then(rows),
         can.anyAtLeast("coordinator")
-          ? supabase.rpc("activity_feed", { p_edition: edition.id, p_limit: 60 }).then((r) => r.data ?? [])
+          ? supabase.rpc("activity_feed", { p_edition: edition.id, p_limit: 60 }).then(rows)
           : Promise.resolve([]),
       ])
     : [null, [], [], [], [], [], [], []];
@@ -126,10 +132,9 @@ export default async function HomePage() {
   const awayToday = (pid: string) => dayState(avail?.blocksOf.get(pid) ?? [], today) === "away";
   const openReq = (r: { status: string }) => OPEN_REQUEST.includes(r.status as never);
   const liveEvents = events.filter((e) => eventTiming(e, now) === "ongoing");
-  const myProjects = [...new Map(
-    (myProjectRows as unknown as { project: { id: string; name: string; status: string } | null }[])
-      .flatMap((r) => (r.project ? [[r.project.id, r.project] as const] : [])),
-  ).values()].filter((p) => p.status !== "completed" && p.status !== "cancelled");
+  // project_members links to projects only through project_committees, so match ids against the loaded list.
+  const myProjectIds = new Set((myProjectRows as { project_id: string }[]).map((r) => r.project_id));
+  const myProjects = opsProjects.filter((p) => myProjectIds.has(p.id) && p.status !== "completed" && p.status !== "cancelled");
 
   const overdue = (t: TaskRow) => dueBucket(t, now) === "overdue";
   const waitingReview = (t: TaskRow) => t.status === "submitted" || t.status === "under_review";

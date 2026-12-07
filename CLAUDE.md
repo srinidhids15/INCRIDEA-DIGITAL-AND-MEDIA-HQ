@@ -11,7 +11,7 @@ Next.js 16.5 (App Router, Cache Components, React Compiler, Turbopack) · React 
 
 ## Layout
 - `src/app/(app)/…` signed-in pages; `src/app/login`, `auth/*`, `onboarding`, `no-access`.
-- `src/lib/<module>/` per module: `queries.ts` (server reads), `actions.ts` (server actions), pure helpers + `*.test.ts`. Modules: `people`, `tasks`, `events`.
+- `src/lib/<module>/` per module: `queries.ts` (server reads), `actions.ts` (server actions), pure helpers + `*.test.ts`. Modules: `people`, `tasks`, `events`, `availability`, `projects`, `assets`, `requests`, `brand`, `analytics`, `reports`.
 - `src/components/{ui,shell,people,tasks,events}`; nav in `src/components/shell/nav.ts`.
 - `supabase/migrations/` (forward-only), `supabase/seed.sql` (fictional dev data), `supabase/tests/rls_*.sql`.
 

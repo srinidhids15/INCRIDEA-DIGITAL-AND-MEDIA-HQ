@@ -375,6 +375,45 @@ What the browser tests covered:
 - `src/app/(app)/projects/{page,mine/page,shared/page,[id]/page,[id]/project-ui}.tsx`, `src/app/(app)/assets/{page,[id]/page}.tsx`.
 - Modified: `src/components/shell/nav.ts`, `src/components/events/url-filters.tsx` (grid view icon, date inputs), `src/lib/database.types.ts`.
 
+## Phase 6 — Operations, Analytics & Fest-Day Command Center (2026-12-04 → 2026-12-07)
+
+### Features
+- **Operations dashboard** (`/`): built on the existing role dashboards, not a new page. Live-events banner linking to Now & Next. Members: availability and live status, upcoming events of their committees, their projects, latest notifications (plus existing tasks, revisions, duties). Team leaders: "Away today" on each member, team duties in the next 7 days (plus existing workload, deadlines, reviews). Coordinators/heads per committee: away today, active projects, creative approvals (assets under review), incoming/outgoing open requests, team distribution, recent committee activity. Super Admin: active projects, pending project invitations, open requests, assets in review, recent activity (plus existing member/team/task/event/gap figures). Every figure is a query; dashboard queries throw on error so a failure never shows as 0.
+- **Now & Next** (`/now`): NOW (running events/sessions with end times, coverage gaps, on-duty people grouped by committee and coverage area with their live On duty / Break / Off duty status and "until" time, members free right now) and NEXT (starting soon, unfilled positions, duty changes grouped by venue, pending deliverables). 2/4/8 h window; filters venue, event, committee, team, member. Refreshes with `router.refresh()` every 60 s while visible and on focus/reconnect; shows "Not live: last updated …" once data is over 3 minutes old. "Available" only lists people whose availability the viewer may see.
+- **Cross-committee support requests** (`/requests`, `/requests/[id]`): title, description, from/to committee, event, project, skill, members needed, preferred deadline, priority, reference links, file attachments (≤10 MB, private bucket), instructions. Lifecycle draft → submitted → under review → accepted / partially accepted / rejected → in progress → completed, or cancelled; enforced by `set_request_status()` (a unit test parses its CASE so UI buttons can't drift). Receiving coordinators/heads review, accept/reject with a reason, suggest a deadline, assign their own members, link tasks, complete; both sides comment. "Create task" opens the normal task form pre-filled and links the new task; linking needs `can_manage_task` too. Notifications go to the other side's coordinators/heads (and the requester).
+- **Brand Kit** (`/brand`): the official logo (unchanged `<Logo />`, PNG download, light/dark backgrounds) and facts read from the logo file, clearly labelled as such. Sections for logos and variations, colours (hex-validated), typography and fonts, poster/social templates, guidelines (usage, minimum size, spacing, backgrounds, incorrect usage), backgrounds and references. Nothing invented: empty sections say "not recorded yet". Super Admin and the Digital head add, edit, upload (≤25 MB incl. fonts), publish, archive and restore; content changes bump the version. Members read and download published items.
+- **Analytics** (`/analytics`, coordinators/heads/Super Admin): tasks (by status, completed, overdue, deadline adherence, revisions, per committee), events (completed, positions filled capped like the planner, mandatory gaps, duties, deliverables), per-committee cards in percentages of their own work (no cross-committee output comparison), projects and assets (active/pending/completed, uploaded/approved/published, by state and category), members listed by name with counts (no scores or ranking) and skill utilisation. Filters: edition, date range, committee, team, event, project. Aggregated in SQL.
+- **Reports** (`/reports`, `/reports/export`): 14 reports (directory, membership, skills, teams, task completion, overdue, workload, coverage, duties, deliverables, requests, projects, assets, contributions) with committee/team/event/date filters, CSV, Excel CSV (BOM, CRLF), print / Save as PDF. Export and page share one builder. Phone numbers never exported; CSV cells are guarded against formula injection.
+- **Activity** (`/admin/audit`): one read-only feed over task activity and status history, event activity and project/asset/request activity, with user, action, record, committee, event/project link, time; filter by kind and committee; paged.
+- Nav: Requests, Now & Next, Brand Kit, Analytics, Reports and Activity are live (Admin still `soon`).
+
+### Database (forward-only; earlier migrations untouched)
+- `20261211000000_operations.sql`: `support_requests`, `support_request_members`, `support_request_tasks`, `support_request_comments` (composite FKs pin members and tasks to the receiving committee and edition); `collab_activity.request_id` (history reuses the existing log); `brand_resources`; helpers `can_view_request`, `owns_request`, `handles_request`, `can_staff_request`, `can_manage_brand`; `set_request_status`, `request_task_summaries`; SECURITY INVOKER read functions `analytics_tasks`, `analytics_members`, `analytics_skills`, `analytics_events`, `analytics_collab`, `activity_feed` (they aggregate in SQL but every row passes the caller's RLS).
+- **Storage:** private `requests` (10 MB; images, PDF, ZIP, text; read = request viewers, upload = either side's managers/requester) and `brand` (25 MB; images incl. SVG, PDF, ZIP, fonts; read = brand managers or edition members once published; write = brand managers). Downloads via 1-hour signed URLs.
+
+### RLS policies
+- Requests: read by Super Admin and members of the requesting committee, and of the receiving one once submitted. Team leaders+ raise them as drafts; content editable by the requesting side only while draft/submitted; status only through the function; draft delete by owners. Staffing/unlinking only by the receiving coordinators/heads; task links also need `can_manage_task`; comments by viewers.
+- Brand: managers write; Super Admin hard-deletes archived items only.
+- Audit: no insert/update/delete policies or grants on any activity table; `activity_feed` and analytics run as the caller.
+
+### Verification — 2026-12-07 (local only)
+- `db reset` (12 migrations + seed: 3 requests) · RLS 541/541 (new `rls_operations.sql`: 71 checks — visibility, creation, direct status writes refused, lifecycle per side, reasons, staffing and task-link permissions, summaries without task access, edit lock, comments, history, Brand Kit roles/versioning/deletion, audit immutability, analytics/feed follow RLS, storage for both buckets) · unit 55/55 (Now & Next timing, request lifecycle vs SQL, CSV) · db lint/advisors clean · tsc, ESLint, build clean.
+- Browser: Super Admin (dashboard, Now & Next, all 40 routes incl. earlier phases 200 with no errors, all 14 exports; export row counts match the DB), Digital head (partial accept with note, create task from request → linked, assign/remove member, attachment upload, Brand Kit add with file → publish), SMC coordinator (analytics match DB: 8 tasks/1 completed/1 overdue; exports scoped to SMC, no phones), SMC team leader (dashboard, Now & Next showing only their committee's availability, can raise requests, analytics/reports/activity denied, export 403), SMC member (denials, export 403, another committee's request 404). Auto-refresh observed (timestamp advanced 60 s later without reload). 375 px: dashboard, Now & Next, requests, request detail, brand, analytics, reports, activity — no horizontal overflow.
+
+### Bugs found and fixed during Phase 6
+- Adding a request member/task saved but reported failure (a `.select()` ended up inside a comment) → fixed; verified in the browser.
+- Dashboard "My projects" was always empty: `project_members` has no direct FK to `projects`, the embed failed silently → match ids against the loaded projects, and dashboard queries now throw instead of defaulting to [].
+- Now & Next overflowed 5 px at 375 px (grid column grew to content) → `grid-cols-1` + `min-w-0`.
+- A linked project the viewer isn't on showed blank → "A project you're not on".
+- Attaching the first file to a Brand Kit item counted as a new version → only replacing a file bumps it.
+
+### Phase 6 files
+- `supabase/migrations/20261211000000_operations.sql`, `supabase/tests/rls_operations.sql`, `supabase/seed.sql` (Phase 6 block).
+- `src/lib/requests/{requests,queries,actions}.ts` + test, `src/lib/brand/{brand,actions}.ts`, `src/lib/analytics/filters.ts`, `src/lib/reports/{reports,csv}.ts` + test, `src/lib/events/now.ts` + test.
+- `src/components/requests/{request-dialog,request-actions,request-badge}.tsx`, `src/components/brand/brand-ui.tsx`, `src/components/events/auto-refresh.tsx`, `src/components/reports-print.tsx`.
+- `src/app/(app)/{now,requests,requests/[id],brand,analytics,reports,admin/audit}/page.tsx`, `src/app/(app)/reports/export/route.ts`.
+- Modified: `src/app/(app)/page.tsx` (dashboard), `src/app/(app)/tasks/{task-form.tsx,new/page.tsx}` and `src/lib/tasks/actions.ts` (create task from a request), `src/lib/projects/projects.ts` (activity labels), `src/components/shell/nav.ts`, `src/components/events/url-filters.tsx` (date titles), `src/app/globals.css` + `src/app/(app)/layout.tsx` (print styles), `src/lib/database.types.ts`.
+
 ## Auth architecture (layers)
 
 1. **Proxy** (`src/proxy.ts`): refreshes the session cookie and redirects signed-out visitors. Convenience only, not the security boundary.
@@ -410,6 +449,8 @@ Only `NEXT_PUBLIC_SUPABASE_URL` and the publishable key reach the browser. No se
 - No remote/production Supabase project exists yet.
 - Open product questions from ARCHITECTURE.md §19 (college domain, fest dates, headcounts, existing sub-teams) still unanswered.
 
+- **Phase 6:** request attachments are files ≤10 MB (big files as reference links); Print / Save as PDF covers the first 300 rows (CSV has all); the Brand Kit is shared across editions; Brand Kit edits keep version number and editor but no per-change log; analytics' team/event/project filters apply to tasks only; non-Super-Admin analytics/reports are limited to committees the viewer coordinates; Now & Next refreshes by polling (60 s), not realtime; the activity feed filters by committee after fetching a page, so a page can show fewer than 50 rows.
+
 ## Local dev quick reference
 
 ```bash
@@ -422,10 +463,3 @@ npm test                  # unit tests
 Seeded logins (local only, sign in by email link via Mailpit): `admin@example.com` (Super Admin), `rohan.kamath@example.com` (Media head), `ishaan.prabhu@example.com` (Media coordinator), `meera.pai@example.com` (SMC team leader), `nikhil.bhat@example.com` (member). Pending invite to try onboarding: `priya.new@example.com`.
 
 Mailpit (sign-in emails): http://127.0.0.1:54324 · Studio: http://127.0.0.1:54323
-
-## Phase 6 — Operations, analytics & fest-day command center (2026-12-04, partial handoff)
-- Migration `20261211000000_operations.sql`: `support_requests` (+ `_members`, `_tasks`, `_comments`), `set_request_status()`, `request_task_summaries()`, private `requests` bucket; `brand_resources` + `can_manage_brand()` (Super Admin / Digital head) + private `brand` bucket; invoker analytics RPCs (`analytics_tasks/_members/_skills/_events/_collab`) and `activity_feed()`; `collab_activity.request_id`.
-- Pages: `/now` (Now & Next, 60 s refresh, stale warning), `/requests`, `/requests/[id]`, `/brand`, `/analytics`, `/reports` + `/reports/export` (CSV / Excel CSV / print-to-PDF), `/admin/audit`; dashboard extended per role; tasks created from a request auto-link.
-- Verified: RLS 533/533 (new `rls_operations.sql` 63), unit 55/55, tsc, ESLint, build, lint/advisors clean. Browser: Super Admin, Digital head (request lifecycle, task link, staffing, attachment, brand publish), SMC coordinator (analytics vs DB, exports), SMC member (denials, export 403, 375 px).
-- Not yet done: auto-refresh timer observed live, team-leader browser pass, regression pass of earlier pages, DEV_HANDOFF/PROJECT_PROGRESS rewrite, final feature inventory.
-- Known limits: request attachments are files ≤10 MB (no asset-library link); print/PDF covers the first 300 rows; brand kit is global (not per edition); no Brand Kit activity log beyond version/updated_by.

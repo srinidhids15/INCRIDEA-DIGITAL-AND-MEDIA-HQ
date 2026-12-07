@@ -164,4 +164,26 @@ select pg_temp.act_as('outsider6@test.dev');
 select pg_temp.ok('outsider''s feed is empty', not exists (select 1 from public.activity_feed(public.active_edition_id())));
 select pg_temp.ok('outsider''s analytics are empty', not exists (select 1 from public.analytics_members(public.active_edition_id())));
 
+-- ── storage: request attachments and brand files ──
+create function pg_temp.obj_sql(p_bucket text, p_path text) returns text language sql as $$
+  select format('insert into storage.objects (bucket_id, name) values (%L, %L)', p_bucket, p_path)
+$$;
+select pg_temp.act_as('ananya.rao@example.com');
+select pg_temp.ok('requesting head attaches a file', pg_temp.affected(pg_temp.obj_sql('requests', pg_temp.req('Videographer for Robo Wars reels') || '/brief.pdf')) = 1);
+select pg_temp.act_as('pooja.mallya@example.com');
+select pg_temp.ok('receiving member can read it', exists (select 1 from storage.objects where bucket_id = 'requests' and name like pg_temp.req('Videographer for Robo Wars reels') || '/%'));
+select pg_temp.refused('…but a plain member can''t attach', pg_temp.obj_sql('requests', pg_temp.req('Videographer for Robo Wars reels') || '/x.pdf'));
+select pg_temp.act_as('rahul.suvarna@example.com');
+select pg_temp.ok('a third committee can''t read it', not exists (select 1 from storage.objects where bucket_id = 'requests'));
+select pg_temp.act_as('aishwarya.nair@example.com');
+insert into public.brand_resources (kind, title) values ('logo_variant', 'Storage check');
+select pg_temp.ok('Digital head uploads a brand file', pg_temp.affected(pg_temp.obj_sql('brand', (select id from public.brand_resources where title = 'Storage check') || '/logo.png')) = 1);
+select pg_temp.act_as('nikhil.bhat@example.com');
+select pg_temp.ok('members can''t read files of a draft resource', not exists (select 1 from storage.objects where bucket_id = 'brand'));
+select pg_temp.refused('members can''t upload brand files', pg_temp.obj_sql('brand', (select id from public.brand_resources limit 1) || '/x.png'));
+select pg_temp.act_as('aishwarya.nair@example.com');
+update public.brand_resources set status = 'published' where title = 'Storage check';
+select pg_temp.act_as('nikhil.bhat@example.com');
+select pg_temp.ok('…and can read them once published', exists (select 1 from storage.objects where bucket_id = 'brand'));
+
 rollback;
