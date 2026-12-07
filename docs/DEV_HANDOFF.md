@@ -1,6 +1,6 @@
 # Dev handoff — INCREDIA DIGITAL AND MEDIA HQ
 
-Read this first in every new session (after `CLAUDE.md`). Last updated: 2026-12-07, end of Phase 6 (planned roadmap complete).
+Read this first in every new session (after `CLAUDE.md`). Last updated: 2026-12-07, production-readiness pass after Phase 6 (planned roadmap complete). Deployment steps: [PRODUCTION_RUNBOOK.md](PRODUCTION_RUNBOOK.md).
 
 ## Project status
 | Phase | Status |
@@ -39,6 +39,7 @@ Next.js 16.5 (App Router, Cache Components, React Compiler, Turbopack), React 19
 10. `20261209000100_availability_conflicts.sql` — `duty_conflicts()` returns `unavailable`; `event_assignments_check` treats it as a hard clash (override by coordinator+).
 11. `20261210000000_projects_assets.sql` — `projects`, `project_committees`, `project_members`, `project_tasks`, `project_events`, `project_posts`, `project_comments`, `asset_categories` (seeded), `asset_collections`, `assets`, `asset_versions`, `asset_links`, `collab_activity`; `notifications.project_id`; `tasks (id, edition_id)` unique key; private `assets` bucket; helpers `project_role`, `can_view_project`, `can_manage_project`, `can_contribute_project`, `manages_project_committee`, `can_view_asset`, `can_edit_asset`, `curates_assets`; functions `create_project`, `pin_project_post`, `project_task_summaries`, `project_progress`, `set_asset_status`; triggers for activity, notifications, versions and task→asset status sync.
 12. `20261211000000_operations.sql` — `support_requests`, `support_request_members`, `support_request_tasks`, `support_request_comments`; `collab_activity.request_id`; `brand_resources`; helpers `can_view_request`, `owns_request`, `handles_request`, `can_staff_request`, `can_manage_brand`; `set_request_status`, `request_task_summaries`; SECURITY INVOKER `analytics_tasks/_members/_skills/_events/_collab` and `activity_feed`; private `requests` and `brand` buckets.
+13. `20261212000000_signup_gate.sql` — `hook_before_user_created(event)` (Auth hook, `supabase_auth_admin` only): sign-up only for emails with a live invite, open until the first Super Admin exists. Enabled in `supabase/config.jsonc`; must be enabled by hand in the hosted dashboard.
 
 Key relationships:
 - Edition → `edition_committees` → memberships (profile × committee × edition) → `team_members` / `task_assignments` / `event_assignments`.
@@ -67,7 +68,7 @@ Key relationships:
 - Phone privacy (`profile_private`, `can_see_private`) must not be weakened.
 
 ## Verification (latest, 2026-12-07, local)
-RLS 541/541 (operations 71, projects_assets 92, availability 58, core 34, people 101, tasks 101, events 84) · unit 55/55 · db lint and advisors clean · tsc, ESLint, `next build` clean · browser-tested as head, coordinator, team leader, member and Super Admin, desktop and 375 px.
+RLS 548/548 (signup_gate 7, operations 71, projects_assets 92, availability 58, core 34, people 101, tasks 101, events 84) · unit 55/55 · db lint and advisors clean · tsc, ESLint, `next build` clean · browser-tested as head, coordinator, team leader, member and Super Admin, desktop and 375 px.
 
 ## Known limitations (relevant)
 - **Availability gaps:** no recurring weekly class slots, no QR check-in, no directory availability filter, shifts don't feed clash detection.
@@ -82,4 +83,4 @@ RLS 541/541 (operations 71, projects_assets 92, availability 58, core 34, people
 
 ## Next steps
 The planned roadmap (Phases 0–6) is complete. No new feature phase is started; wait for the user's instruction.
-Before production: create a Supabase project and apply the migrations, set the Site URL and production SMTP, Google OAuth credentials (optional), the `pg_cron` jobs, a CSP, disable open sign-ups (or a "before user created" hook), and replace the seed with real invites. Still `soon` in the nav: Admin.
+Production prep is done in code (CSP + security headers in `next.config.ts`, invite-only sign-up hook, runbook). Remaining work is manual setup: follow [PRODUCTION_RUNBOOK.md](PRODUCTION_RUNBOOK.md). Still `soon` in the nav: Admin (no editions screen; the first edition is created with SQL, runbook §7).

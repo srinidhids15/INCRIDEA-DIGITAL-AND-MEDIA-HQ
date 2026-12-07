@@ -339,6 +339,14 @@
     //   "inactivity_timeout": "8h"
     // },
 
+    // Invite-only sign-up (supabase/migrations/20261212000000_signup_gate.sql). Enable the same hook in production.
+    "hook": {
+      "before_user_created": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/public/hook_before_user_created"
+      }
+    },
+
     // This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
     // "hook": {
     //   "before_user_created": {

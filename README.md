@@ -1,7 +1,7 @@
 # Incridea Digital & Media HQ
 
 Internal workspace for Incridea's Social Media, Media and Digital committees.
-Product & architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Product & architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Deploying: [docs/PRODUCTION_RUNBOOK.md](docs/PRODUCTION_RUNBOOK.md).
 
 Stack: Next.js 16 (App Router) · TypeScript · Tailwind v4 · shadcn/ui (Base UI) · Supabase (Postgres, Auth, RLS).
 
@@ -39,7 +39,7 @@ Without super admin or a committee invite you'll see the "not on a committee yet
 - Migrations: `supabase/migrations/`. New one: `npx supabase migration new <name>`. Reset local DB: `npx supabase db reset`.
 - Every table has Row-Level Security. Permission helpers (`is_super_admin`, `my_role`, `has_role_at_least`, `can_grant_role`, …) live in the core migration; use them in new policies.
 - Invites become memberships automatically on sign-in (`accept_my_invites()`).
-- Tests: `npm run test:rls` (RLS, 135 checks; transactional, run on a freshly reset local DB) and `npm test` (unit tests).
+- Tests: `npm run test:rls` (RLS, 548 checks; transactional, run on a freshly reset local DB) and `npm test` (unit tests).
 - After a schema change: `npm run gen:types` to refresh `src/lib/database.types.ts`.
 - Sign-in emails use `supabase/templates/magic_link.html`, which links to `/auth/confirm?token_hash=…`, so links work across devices. Production needs the same template, the right Site URL, and custom SMTP.
 - Performance/security advisor: `npx supabase db advisors` (should report 0 findings).

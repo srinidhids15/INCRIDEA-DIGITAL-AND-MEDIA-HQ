@@ -2145,6 +2145,9 @@ isOneToOne: false
 "has_role_at_least":
 { Args: { "p_committee": string,"p_edition"?: string,"p_role": Database["public"]['Enums']["member_role"] }; Returns: boolean
                            },
+"hook_before_user_created":
+{ Args: { "event": Json }; Returns: Json
+                           },
 "is_duty_assignee":
 { Args: { "p_assignment": string }; Returns: boolean
                            },

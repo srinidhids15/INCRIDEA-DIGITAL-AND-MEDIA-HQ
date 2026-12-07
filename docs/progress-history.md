@@ -414,6 +414,15 @@ What the browser tests covered:
 - `src/app/(app)/{now,requests,requests/[id],brand,analytics,reports,admin/audit}/page.tsx`, `src/app/(app)/reports/export/route.ts`.
 - Modified: `src/app/(app)/page.tsx` (dashboard), `src/app/(app)/tasks/{task-form.tsx,new/page.tsx}` and `src/lib/tasks/actions.ts` (create task from a request), `src/lib/projects/projects.ts` (activity labels), `src/components/shell/nav.ts`, `src/components/events/url-filters.tsx` (date titles), `src/app/globals.css` + `src/app/(app)/layout.tsx` (print styles), `src/lib/database.types.ts`.
 
+## Production readiness — 2026-12-07 (local only, nothing deployed)
+
+- **Security audit**: auth routes (no open redirects; `/auth/*` always land on `/`), RLS + role helpers, storage buckets (size/MIME limits, private buckets with 1-hour signed URLs), server actions (session + RLS bound), cross-committee/edition isolation (composite FKs + 548 RLS checks), env (only Supabase URL + publishable key in the app; no secrets in git history), exports (`no-store`, no phone numbers).
+- **Found and fixed**: sign-up was open to any email (an outsider got an empty account). Simply disabling sign-ups would block invitees, who are created by magic-link sign-up, so migration 13 adds a `before_user_created` hook that admits only emails with a live invite (open until the first Super Admin exists). The login page now says "invite-only" instead of "couldn't send".
+- **Hardening**: static CSP + HSTS, nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP; `poweredByHeader: false` (`next.config.ts`). Nonce CSP isn't possible with Cache Components / partial prerendering, so `script-src` keeps `'unsafe-inline'` (`shortcut:` comment).
+- **Verified**: hook via local Auth API (uninvited 403, invited/existing OK) and login UI; production build at :3001: CSP blocks foreign fetch/img/frame and eval, allows Supabase; Brand Kit upload + signed download; main pages with no CSP violations; 14 exports 200 + `no-store`. RLS 548/548, unit 55/55, db lint/advisors, tsc, ESLint, build clean.
+- **Docs**: `docs/PRODUCTION_RUNBOOK.md` (Supabase, Auth, SMTP, hook, migrations, Vercel, domain, first admin, checks, backups, rollback).
+- **Files**: `next.config.ts`, `supabase/migrations/20261212000000_signup_gate.sql`, `supabase/tests/rls_signup_gate.sql`, `supabase/config.jsonc` (hook on), `src/app/login/{actions.ts,page.tsx}`, `src/lib/database.types.ts`, `.claude/launch.json` (`prod` preview on :3001), docs.
+
 ## Auth architecture (layers)
 
 1. **Proxy** (`src/proxy.ts`): refreshes the session cookie and redirects signed-out visitors. Convenience only, not the security boundary.

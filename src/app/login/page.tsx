@@ -12,6 +12,7 @@ export const metadata: Metadata = { title: "Sign in" };
 const ERRORS: Record<string, string> = {
   domain: "Use your college email address to sign in.",
   invalid_email: "Enter a valid email address.",
+  not_invited: "This workspace is invite-only. Ask your committee head for an invite.",
   email_failed: "Couldn't send the sign-in link. Try again in a minute.",
   google_unavailable: "Google sign-in isn't set up yet. Use the email link instead.",
   auth_failed: "That sign-in link is invalid or expired. Request a new one.",

@@ -31,6 +31,7 @@ export async function signInWithEmail(formData: FormData) {
   if (!emailAllowed(email)) redirect("/login?error=domain");
 
   const error = await sendSignInLink(email);
-  if (error) redirect("/login?error=email_failed");
+  // 403 = refused by the invite-only before_user_created hook (supabase/migrations/20261212000000_signup_gate.sql).
+  if (error) redirect(`/login?error=${error.status === 403 ? "not_invited" : "email_failed"}`);
   redirect("/login?sent=1");
 }
